@@ -13,13 +13,12 @@ extension ArisAgentClient {
 
     /// A saved result's markdown and when it was saved; nil when the agent can't be reached or it isn't a result.
     static func readResult(_ path: String) async -> (text: String, modified: Date)? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: resultURL, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["op": "read", "path": path]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let text = body["text"] as? String else { return nil }
@@ -29,14 +28,13 @@ extension ArisAgentClient {
 
     /// The reader's 메모에 저장: nil when the note was made, else what to show.
     static func noteResult(_ path: String) async -> String? {
-        guard let token = ClaudeHookToken.load() else { return notSetUp }
+        guard ClaudeHookToken.load() != nil else { return notSetUp }
         var request = URLRequest(url: resultURL, timeoutInterval: 25)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["op": "note", "path": path]))
         do {
-            let (data, response) = try await ArisNoStore.session.data(for: request)
+            let (data, response) = try await ArisAgentWire.session.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return nil }
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             return body?["error"] as? String ?? refused

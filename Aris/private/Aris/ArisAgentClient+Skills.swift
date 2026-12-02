@@ -14,7 +14,7 @@ extension ArisAgentClient {
 
     /// One /skills call: its status code and JSON object, or nil when the agent didn't answer. A draft can take minutes.
     static func skills(_ body: [String: Any], timeout: TimeInterval = 15) async -> (status: Int, object: [String: Any])? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var payload = body
         payload["pid"] = Int(ProcessInfo.processInfo.processIdentifier)
         // The app's language: what an AI writes for the 스킬 page (a check's findings, the maker's questions) is asked for in it.
@@ -23,9 +23,8 @@ extension ArisAgentClient {
         var request = URLRequest(url: skillsURL, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:])
     }

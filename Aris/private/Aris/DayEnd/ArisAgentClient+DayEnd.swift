@@ -19,19 +19,18 @@ extension ArisAgentClient {
     /// when the agent keeps no record (Core 2 off) or is older.
     static func dayEndSchedules(_ span: ArisDaySpan, now: Date, record: Bool = false)
         async -> (tomorrow: [ArisDayEndFacts.Schedule], today: [ArisDayEndFacts.Routine]?, record: ArisRecordDigest?)? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: dayEndURL, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var question: [String: Any] = [
             "from": span.tomorrow.timeIntervalSince1970, "to": span.afterTomorrow.timeIntervalSince1970,
             "day": span.today.timeIntervalSince1970, "now": now.timeIntervalSince1970,
         ]
         if record { question["record"] = true }
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(question))
-        // ArisNoStore.session: its sockets live in this process, which is what the agent's check of the caller reads.
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        // ArisAgentWire.session: its sockets live in this process, which is what the agent's check of the caller reads.
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200, let tomorrow = ArisDayEndFacts.schedules(from: data) else { return nil }
         let digest = ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any]).flatMap { ArisRecordDigest.from($0["record"]) }
         return (tomorrow, ArisDayEndFacts.routines(from: data), digest)

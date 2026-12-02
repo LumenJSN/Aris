@@ -6,8 +6,10 @@
 //  sign-in): an IP literal is parsed with inet_pton and judged by its range; an IPv4 address counts only as a canonical
 //  dotted quad, and any other way to write one that the system still takes (2130706433, 0x7f.1, 0177.0.0.1, 127.1) is
 //  refused outright; a name is resolved with getaddrinfo and refused when any address it gives is private, or when it
-//  gives none. The name is resolved again when it is connected to, so a rebinding name can still change in between:
-//  pinning the address at connect time is for 1.3.4.
+//  gives none. Every request of the sign-in is made this way once more as it connects (`pinnedAddresses`, fix134 part
+//  2): the name is resolved once, every address checked, and the connection goes to one of those exact addresses
+//  (ArisMCPLiveFetch, ArisMCPPinnedHTTP), so a name that rebinds between the check and the connection can't reach
+//  this Mac or the LAN.
 //
 
 import Darwin
@@ -16,6 +18,27 @@ import Foundation
 extension ArisMCPOAuthCore {
     /// How a host name is resolved to its addresses (getaddrinfo); nil when it can't be. The tests put their own in.
     nonisolated(unsafe) static var resolve: (String) -> [String]? = resolveLive
+
+    /// The addresses a request to `raw` may connect to, from one lookup: every one public, unless the host is the MCP
+    /// server's own (`mayBePrivate`: it may be on this Mac or the LAN). An IP address written as one is its own only
+    /// address. The connection is then made to one of exactly these (ArisMCPLiveFetch).
+    static func pinnedAddresses(_ raw: String, mayBePrivate: Bool) -> Result<[String], ArisMCPWhy> {
+        let host = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
+        let refused = ArisMCPWhy("the service's address is on this Mac or a private network")
+        guard !host.isEmpty else { return .failure(refused) }
+        if let literal = isPrivateAddress(host) { return literal && !mayBePrivate ? .failure(refused) : .success([host]) }
+        if !mayBePrivate, isLocalName(host) { return .failure(refused) }
+        guard let addresses = resolve(host), !addresses.isEmpty else { return .failure(ArisMCPWhy("the service's name didn't resolve")) }
+        if !mayBePrivate, addresses.contains(where: { isPrivateAddress($0) ?? true }) { return .failure(refused) }
+        return .success(addresses)
+    }
+
+    /// A name that is never on the public internet: `localhost`, `.local`, `.internal`, `.lan`, `.home.arpa`, or a name
+    /// with no dot (lowercased, brackets and dots at its ends taken off).
+    static func isLocalName(_ host: String) -> Bool {
+        host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".lan")
+            || host.hasSuffix(".home.arpa") || !host.contains(".")
+    }
 
     static func resolveLive(_ host: String) -> [String]? {
         var hints = addrinfo()

@@ -21,15 +21,14 @@ extension ArisAgentClient {
     /// with this app's pid and start time, as every /confirm is: only the app itself may answer for a step (ArisPeer).
     static func answerRoutineStep(_ step: ArisRoutineLocalStep) async {
         let outcome = await ArisController.shared.doRoutineStep(step.words)
-        guard let token = ClaudeHookToken.load() else { return }
+        guard ClaudeHookToken.load() != nil else { return }
         var request = URLRequest(url: routineStepURL, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var body = outcome.json
         body["id"] = step.id
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        let status = ((try? await ArisNoStore.session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode
+        let status = ((try? await ArisAgentWire.session.data(for: request))?.1 as? HTTPURLResponse)?.statusCode
         if status != 200 { stepLog.error("routine step: the agent didn't take the answer (\(status ?? 0, privacy: .public))") }
     }
 }

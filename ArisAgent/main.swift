@@ -545,8 +545,11 @@ func stream(_ reply: ArisAgentReply, on connection: NWConnection) {
                     completion: .contentProcessed { _ in connection.cancel() })
 }
 
-func handle(_ request: HTTPRequest, on connection: NWConnection) {
-    guard let token = ClaudeHookToken.load(), request.hasToken(token) else {
+/// `hello`: this connection's handshake (ArisAgentHandshake), when the request follows one: the app's proof then stands
+/// for the token, which the app never sends (fix134, part 2). Any other caller (aris-tools, which checks who listens
+/// here itself: ArisOrigin) still carries the token.
+func handle(_ request: HTTPRequest, on connection: NWConnection, hello: ArisAgentHello? = nil) {
+    guard let token = ClaudeHookToken.load(), request.hasToken(token) || hello?.accepts(request.headers, token: token) == true else {
         return respond(connection, "401 Unauthorized", Data())
     }
     guard request.method == "POST", request.isLocalClient(port: Int(port.rawValue)), request.isJSON,
@@ -694,7 +697,17 @@ func handleAsk(_ object: [String: Any], text: String, peerFailure: ArisPeer.Fail
         // resume): it dispatches nothing until a fresh start, and agy answers it sealed (R1).
         let sawOutsideBefore = outsideConversation.turn(fresh: fresh, outsideText: outsideTextBefore || (!fresh && ArisAgentRunner.anyOutsideText()),
                                                         claimed: object["outsideConversation"] as? Bool == true)
-        let agySealed = ArisAgyRelay.sealsConversation(privateRead: agyPrivateConversation.turn(fresh: fresh, outsideText: false), outside: sawOutsideBefore)
+        // What worked before on this Mac (ArisWorkRecall): Aris's own record, for the same turns that get the user's memories.
+        // A step or lesson a turn that read outside content left is offered too (the owner's ruling, 1.3.4), fenced as outside
+        // text, and then this turn has read that content: the conversation is marked here, before agy's sealing, the
+        // route and everything else that reads the marks, so an outward or destructive act it leads to asks on the
+        // content card as it would have in that turn. (A turn that reads its images' text is never one that gets it.)
+        let worked = ArisWorkDesk.live.context(for: request, eligible: ArisMemoryLearning.mayRecall(
+            fromApp: peerFailure == nil, task: object["task"] as? Bool == true, untrusted: untrusted, outsideConversation: sawOutsideBefore,
+            screenSeen: sawScreen, handsFree: handsFree, images: !images.isEmpty, screenText: screen != nil))
+        if worked.picked.readsOutside { outsideConversation.mark() }
+        let inherited = ArisWorkRecall.inherit(worked.picked, outsideText: outsideTextBefore, sawOutside: sawOutsideBefore)
+        let agySealed = ArisAgyRelay.sealsConversation(privateRead: agyPrivateConversation.turn(fresh: fresh, outsideText: false), outside: inherited.sawOutside)
         // A fresh conversation: agy's relayed computer use forgets its snapshots and the user's per-app yeses.
         if fresh { ArisDesktopRoutes.relayLedger.reset() }
         // Main Aris's own turn (not a task, not about the screen, not model-written) may hand jobs to Claude Code.
@@ -713,8 +726,8 @@ func handleAsk(_ object: [String: Any], text: String, peerFailure: ArisPeer.Fail
             screen = [screen, imageText].compactMap { $0 }.joined(separator: "\n\n")
             outsideConversation.mark()
         }
-        let outsideText = outsideTextBefore || readsText
-        let sawOutside = sawOutsideBefore || readsText
+        let outsideText = inherited.outsideText || readsText
+        let sawOutside = inherited.sawOutside || readsText
         // Aris's own schedules, to-dos, memory, teammates, timers and settings (QA BUG-60): told from the user's words and the
         // schedules' own titles; done in this turn with Aris's own tool, never handed out, never Aside's.
         let scheduleNames = ArisOwnDataTurn.scheduleNames(home: home)
@@ -746,10 +759,6 @@ func handleAsk(_ object: [String: Any], text: String, peerFailure: ArisPeer.Fail
             ArisOwnDataTurn.note($0, tools: route.brain == .api ? ArisAPICatalog.generic : ArisAgentRunner.toolsPath, task: object["task"] as? Bool == true,
                                  named: ArisOwnData.namesSchedule(ArisMemoryText.ownWords(request), scheduleNames: scheduleNames))
         }
-        // What worked before on this Mac (ArisWorkRecall): Aris's own record, for the same turns that get the user's memories.
-        let worked = ArisWorkDesk.live.context(for: request, eligible: ArisMemoryLearning.mayRecall(
-            fromApp: peerFailure == nil, task: object["task"] as? Bool == true, untrusted: untrusted, outsideConversation: sawOutside,
-            screenSeen: sawScreen, handsFree: handsFree, images: !images.isEmpty, screenText: screen != nil))
         // What the turn's episode will be judged by when it ends (ArisWorkTaintRule), and what it was offered.
         ArisWorkDesk.live.begin(ArisWorkStart(
             request: request, facts: ArisWorkTurnFacts(fromApp: peerFailure == nil, task: object["task"] as? Bool == true, untrusted: untrusted,
@@ -1671,8 +1680,27 @@ final class RequestBuffer: @unchecked Sendable {
     var data = Data()
     /// The request head and body arrived (or the connection was answered): the idle limit no longer applies.
     var complete = false
-    /// The agent's token, read once per connection: only a head that carries it gets the 24 MiB /ask limit.
-    lazy var limit = HTTPRequestParser.agentLimit(token: ClaudeHookToken.load())
+    /// The handshake this connection began with, for the one request after it (ArisAgentHandshake).
+    let hello: ArisAgentHello?
+    init(hello: ArisAgentHello? = nil) { self.hello = hello }
+    /// The agent's token, read once per connection: only a head that carries it, or the app's proof for this
+    /// connection's handshake, gets the 24 MiB /ask limit.
+    lazy var limit = ArisAgentHello.limit(token: ClaudeHookToken.load(), hello: hello)
+}
+
+/// POST /hello, a connection's first request (ArisAgentHandshake): the helper's proof that it holds the token, for the
+/// app's nonce and one of its own; the connection stays open for the one request that carries the app's proof. Nothing
+/// else is said, and a request that can't be one (another host, an Origin, no token here) is refused and closed.
+func answerHello(_ request: HTTPRequest, on connection: NWConnection) {
+    guard request.isLocalClient(port: Int(port.rawValue)), request.isJSON, let token = ClaudeHookToken.load() else {
+        return respond(connection, "400 Bad Request", Data())
+    }
+    guard let (reply, hello) = ArisAgentHello.answer(request.body, token: token) else { return respond(connection, "400 Bad Request", Data()) }
+    let head = "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: \(reply.count)\r\n\r\n"
+    connection.send(content: Data(head.utf8) + reply, completion: .contentProcessed { error in
+        guard error == nil else { return connection.cancel() }
+        queue.async { read(connection, buffer: RequestBuffer(hello: hello)) }
+    })
 }
 
 /// Whether the caller is the Aris app itself (ArisPeer: any token holder, a Claude Code session included, could
@@ -1714,7 +1742,10 @@ func read(_ connection: NWConnection, buffer: RequestBuffer = RequestBuffer(), s
         case .complete(let request):
             buffer.data = Data()
             buffer.complete = true
-            handle(request, on: connection)
+            // A connection's first request may be the app's hello; the one after it is answered as any other, the
+            // proof standing for the token.
+            if buffer.hello == nil, request.method == "POST", request.path == ArisAgentHandshake.path { return answerHello(request, on: connection) }
+            handle(request, on: connection, hello: buffer.hello)
         case .invalid:
             buffer.data = Data()
             buffer.complete = true

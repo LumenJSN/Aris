@@ -121,13 +121,12 @@ extension ArisAgentClient {
     }
 
     private static func permissionsCall(_ body: [String: Any], url: URL = permissionsURL, timeout: TimeInterval = 5) async -> Data? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return data
     }

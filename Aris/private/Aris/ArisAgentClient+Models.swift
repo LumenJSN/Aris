@@ -33,14 +33,13 @@ extension ArisAgentClient {
     }
 
     private static func sendModels(_ body: [String: Any], timeout: TimeInterval) async -> Result<[String: Any], MCPProblem> {
-        guard let token = ClaudeHookToken.load() else { return .failure(MCPProblem(text: "Aris 에이전트가 설치되지 않았어요.")) }
+        guard ClaudeHookToken.load() != nil else { return .failure(MCPProblem(text: "Aris 에이전트가 설치되지 않았어요.")) }
         var request = URLRequest(url: modelsURL, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        // ArisNoStore.session: its sockets live in this process, which is what ArisPeer's socket check reads.
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else {
+        // ArisAgentWire.session: its sockets live in this process, which is what ArisPeer's socket check reads.
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request), let status = (response as? HTTPURLResponse)?.statusCode else {
             return .failure(MCPProblem(text: "Aris 에이전트가 답하지 않아요."))
         }
         let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]

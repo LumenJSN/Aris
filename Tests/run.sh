@@ -63,6 +63,7 @@ swiftc -o "$OUT" "$DIR/main.swift" "$SRC/ClaudeModels.swift" "$SRC/ClaudeStore.s
   "$DIR/../ArisAgent/ArisMCPHub.swift" "$DIR/../ArisAgent/ArisMCPCaller.swift" "$DIR/../ArisAgent/ArisMCPCards.swift" "$DIR/../ArisTools/ArisMCPRequest.swift" \
   "$DIR/mcpauth-tests.swift" "$DIR/../ArisAgent/ArisMCPOAuthCore.swift" "$DIR/../ArisAgent/ArisMCPHostCheck.swift" "$DIR/../ArisAgent/ArisMCPOAuthStore.swift" "$DIR/../ArisAgent/ArisMCPWebFetch.swift" \
   "$DIR/../ArisAgent/ArisMCPOAuthLoopback.swift" "$DIR/../ArisAgent/ArisMCPOAuth.swift" "$DIR/../ArisAgent/ArisMCPOAuth+SignIn.swift" \
+  "$DIR/fix134-pin-tests.swift" "$DIR/../ArisAgent/ArisMCPPinnedHTTP.swift" \
   "$DIR/../ArisAgent/ArisMCPIcons.swift" "$DIR/../ArisAgent/ArisMCPHub+OAuth.swift" \
   "$DIR/judge-tests.swift" "$DIR/../ArisTools/ArisReadGate.swift" "$DIR/../ArisAgent/ArisReadJudge.swift" "$DIR/../ArisAgent/ArisAgySearch.swift" \
   "$DIR/../ArisTools/ArisWebFetch.swift" \
@@ -303,7 +304,12 @@ swiftc -o "$OUT" "$DIR/main.swift" "$SRC/ClaudeModels.swift" "$SRC/ClaudeStore.s
   "$DIR/sec133-peer-tests.swift" \
   "$DIR/sec133-hook-tests.swift" "$DIR/../ArisAgent/ArisHookRelay.swift" "$DIR/../ArisAgent/ArisHookMigration.swift" \
   "$DIR/sec133-codex-tests.swift" "$DIR/../ArisAgent/ArisRiskPolicy+Secrets.swift" "$DIR/../ArisAgent/ArisShellLexer.swift" \
-  "$DIR/sec133b-red-tests.swift" "$DIR/sec133b-tests.swift"
+  "$DIR/workmem134-tests.swift" \
+  "$DIR/fix134-codex-tests.swift" "$DIR/../ArisAgent/ArisRiskPolicy+SecretCommands.swift" "$DIR/../ArisAgent/ArisRiskPolicy+SecretPrograms.swift" "$DIR/../ArisAgent/ArisRiskPolicy+SecretCode.swift" \
+  "$DIR/fix134-dumps-tests.swift" "$DIR/../ArisAgent/ArisRiskPolicy+SecretDumps.swift" \
+  "$DIR/fix134-git-tests.swift" \
+  "$DIR/sec133b-red-tests.swift" "$DIR/sec133b-tests.swift" \
+  "$DIR/fix134-wire-tests.swift" "$SRC/ArisAgentHandshake.swift" "$SRC/../Aris/ArisAgentWire.swift"
 # Every line of text a confirm card is built with is drawn (seventh VM run, item 1), and the yes button's click hold is
 # drawn unlike a disabled button (item 3): real cards drawn offscreen, read back from their pixels.
 bash "$DIR/card-text-render/check.sh" || { echo "CARD TEXT RENDER FAILED"; exit 1; }

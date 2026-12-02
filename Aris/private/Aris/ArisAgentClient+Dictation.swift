@@ -48,13 +48,12 @@ extension ArisAgentClient {
     }
 
     private static func dictationSend(_ url: URL, _ body: [String: Any], timeout: TimeInterval) async -> (Int, Data)? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, data)
     }

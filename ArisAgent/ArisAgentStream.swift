@@ -71,7 +71,7 @@ enum ArisAgentStream {
     /// Outside text can't close the fence it sits in: tags like </screen>, <context> or </images> inside it are defused,
     /// and so is <say>, so a page can't hand the brain a line to be read aloud and kept off screen.
     static func fenced(_ text: String) -> String {
-        text.replacingOccurrences(of: #"(?i)<\s*/?\s*(screen|context|images|say|skills?|teammates?|app-notes|worked-before|remembered)\b[^>]*>"#, with: "[$1]", options: .regularExpression)
+        text.replacingOccurrences(of: #"(?i)<\s*/?\s*(screen|context|images|say|skills?|teammates?|app-notes|worked-before|remembered|outside)\b[^>]*>"#, with: "[$1]", options: .regularExpression)
     }
 
     /// An answer as it should be spoken: link words without the link, no bare URLs, no markdown marks. A machine block

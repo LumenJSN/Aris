@@ -27,13 +27,12 @@ extension ArisAgentClient {
 
     /// `text` typed at the caret of the look's field (`target`), never over a selection.
     static func typeAtCaret(_ text: String, target: String) async -> TypeHereResult {
-        guard let token = ClaudeHookToken.load() else { return .failed("Aris's helper isn't running") }
+        guard ClaudeHookToken.load() != nil else { return .failed("Aris's helper isn't running") }
         var request = URLRequest(url: typeHereURL, timeoutInterval: fieldWriteTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["text": text, "target": target, "caretOnly": true]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request) else { return .failed("Aris's helper didn't answer") }
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request) else { return .failed("Aris's helper didn't answer") }
         let reply = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] ?? [:]
         if reply["notAtCaret"] as? Bool == true { return .notAtCaret }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { return .failed((reply["error"] as? String) ?? "it couldn't be typed") }
@@ -43,13 +42,12 @@ extension ArisAgentClient {
     /// Takes out the text a caret write added. Nil when it was, else why not.
     static func undoTyped(_ typed: TypedHere) async -> String? {
         guard let app = typed.app, let undo = typed.undo else { return "Aris can't find that text again" }
-        guard let token = ClaudeHookToken.load() else { return "Aris's helper isn't running" }
+        guard ClaudeHookToken.load() != nil else { return "Aris's helper isn't running" }
         var request = URLRequest(url: typeHereUndoURL, timeoutInterval: 15)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["app": app, "undo": undo]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request) else { return "Aris's helper didn't answer" }
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request) else { return "Aris's helper didn't answer" }
         guard (response as? HTTPURLResponse)?.statusCode == 200 else {
             return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["error"] as? String ?? "it couldn't be taken back"
         }
@@ -62,13 +60,12 @@ extension ArisAgentClient {
 
     /// Whether Aside's command-line tool is on this Mac; nil when the helper didn't say (then nothing is held back).
     static func asideInstalled() async -> Bool? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: asideReadyURL, timeoutInterval: 3)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified([:]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return ((try? JSONSerialization.jsonObject(with: data)) as? [String: Any])?["installed"] as? Bool
     }
 }

@@ -65,14 +65,12 @@ enum ArisMCPOAuthCore {
     /// dot, an IP address in a private range or written in a way that isn't canonical, or a name that resolves to any
     /// such address or to none (ArisMCPHostCheck).
     static func isPrivateHost(_ raw: String) -> Bool {
-        let host = raw.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]."))
-        if host.isEmpty || host == "localhost" || host.hasSuffix(".localhost") || host.hasSuffix(".local") || host.hasSuffix(".internal")
-            || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa") { return true }
-        if let literal = isPrivateAddress(host) { return literal }
-        if !host.contains(".") { return true }
-        guard let addresses = resolve(host), !addresses.isEmpty else { return true }
-        return addresses.contains { isPrivateAddress($0) ?? true }
+        if case .success = pinnedAddresses(raw, mayBePrivate: false) { return false }
+        return true
     }
+
+    /// The MCP server's own host, lowercased: the one host its sign-in may keep on this Mac or the LAN (review M1).
+    static func ownHost(_ server: String) -> String? { URLComponents(string: server)?.host?.lowercased() }
 
     /// An endpoint Aris may reach for this MCP server: https, and on the public internet unless it is the server's own
     /// host (a server on this Mac or the LAN may keep its sign-in there too; review M1).

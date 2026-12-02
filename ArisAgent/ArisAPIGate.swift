@@ -122,7 +122,7 @@ final class ArisAPIGate {
         func refuse(_ why: String) { if risk != .never || neverWhy == nil { neverWhy = why }; risk = .never }
         if taint != .none, ArisRiskPolicy.refusedAfterOutsideText(action, tools: tools) { refuse("a conversion after outside text came in") }
         if risk != .never, ArisRiskPolicy.bringsInUntrusted(action, tools: tools, home: home) { markUntrusted() }
-        let anyKey = ArisRiskPolicy.isRepeatable(action, tools: tools) ? ArisCodexDriver.rememberKey(action, cwd: "api") : nil
+        let anyKey = ArisRiskPolicy.isRepeatable(action, tools: tools, home: home) ? ArisCodexDriver.rememberKey(action, cwd: "api") : nil
         let key = blocked || handsFree ? nil : anyKey
         let remembered = anyKey.flatMap { approved[$0] }.map { Date().timeIntervalSince($0) < ArisCodexDriver.approvalMemory } ?? false
         if risk == .confirm, key != nil, remembered { risk = .auto }

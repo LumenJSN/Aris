@@ -12,8 +12,15 @@
 //  Aris first). So it fails closed: the line is read the way the shell will (quotes and escapes taken off, $HOME and ~
 //  expanded, the working folder followed through cd and pushd), and a line it can't read that way, a variable in a word,
 //  or a relative word after a cd it can't follow is a possible secret read (`SecretRead.possible`), which stops a
-//  self-run command just like a certain one. It looks at the disk only to follow a path's links and to tell a folder
-//  from a file (tested).
+//  self-run command just like a certain one. It looks at the disk only to follow a path's links, to tell a folder
+//  from a file and to count a file's hard links (tested).
+//
+//  A quoted word is one word after the shell has read it: whitespace or a shell character in it makes it a line to
+//  run only where something runs it (sh -c, eval, xargs, find -exec, env -S, git -c, ssh, another language's -c or -e).
+//  Each such line is read again the same way (ArisRiskPolicy+SecretCommands). Program text in another language is a
+//  possible secret read (a certain one when it plainly names a secret); only sed's and awk's programs can be clean
+//  (ArisRiskPolicy+SecretCode). A program not known to read its words as data keeps the older rule: such a word is a
+//  possible secret read, and so is any input fed to a program that may run it.
 //
 
 import Foundation
@@ -70,19 +77,19 @@ extension ArisRiskPolicy {
     /// What `command`, started in `cwd` (Codex's own folder when nil), reaches.
     static func secretRead(_ command: String, tools: String = "", home: String, cwd: String? = nil) -> SecretRead {
         if namesArisSecret(command, tools: tools) { return .secret }
-        guard let commands = shellCommands(command, home: home) else {
+        guard let line = shellLine(command, home: home) else {
             // Not read the way the shell will: a secret when a word plainly shows one, else a possible one.
             return rawWordsReachSecret(command, home: home) ? .secret : .possible
         }
-        if namesArisSecret(commands.joined().map(\.text).joined(separator: " "), tools: tools) { return .secret }
-        return judge(commands, home: home, cwds: [standardized(cwd ?? codexFolder(home: home))], depth: 0)
+        if namesArisSecret(line.flatMap(\.words).map(\.text).joined(separator: " "), tools: tools) { return .secret }
+        return judge(line, home: home, cwds: [standardized(cwd ?? codexFolder(home: home))], depth: 0)
     }
 
     // MARK: - Judging the words
 
     /// One word of a command where it was found: the text judged, the paths it can name (nil: a relative word after a
     /// working folder that couldn't be followed), and how it is read.
-    private struct PlacedWord {
+    struct PlacedWord {
         let word: ShellWord
         let text: String
         let paths: [String]?
@@ -93,142 +100,240 @@ extension ArisRiskPolicy {
         let byName: Bool
         /// Its program reads whole folders (grep -r, rg, find, tar…).
         let recursive: Bool
+        /// A pattern, program text or message: never a file, so never judged by a name (a key file's name included).
+        let pattern: Bool
     }
 
-    /// Programs that only run the command after them: skipped to find the command itself.
-    private static let wrappers: Set<String> = ["env", "nohup", "timeout", "nice", "xargs", "exec", "sudo", "time", "command", "builtin"]
-    private static let shells: Set<String> = ["sh", "bash", "zsh", "dash", "ksh"]
-    /// Programs that read the files they are given (their other words are patterns or scripts: `patternPositions`).
-    private static let fileReaders: Set<String> = [
-        "cat", "bat", "head", "tail", "less", "more", "nl", "wc", "sed", "awk", "gawk", "grep", "egrep", "fgrep", "rg", "ag", "ack",
-        "cut", "sort", "uniq", "od", "xxd", "hexdump", "strings", "file", "stat", "cp", "mv", "base64", "diff", "cmp", "comm", "paste",
-        "join", "tac", "rev", "fold", "fmt", "pr", "column", "jq", "yq", "plutil", "openssl", "gpg", "ssh-keygen", "source", ".",
-        "python", "python3", "ruby", "perl", "node", "php", "tar", "zip", "unzip", "gzip", "gunzip", "bzip2", "xz", "rsync", "scp",
-        "curl", "md5", "shasum", "sha256sum", "md5sum", "cksum", "iconv", "textutil", "open", "tee", "dd", "split", "look",
-    ]
-    private static let grepLike: Set<String> = ["grep", "egrep", "fgrep", "rg", "ag", "ack"]
-    /// Options of grep-like programs, head and tail that take the next word as their value.
-    private static let valueOptions: Set<String> = ["-A", "-B", "-C", "-m", "-d", "-D", "-t", "-g", "-T", "-M", "-j", "-n", "-c",
-                                                    "--max-count", "--context", "--after-context", "--before-context", "--type",
-                                                    "--glob", "--type-not", "--max-columns", "--threads", "--lines", "--bytes"]
-    /// find's tests whose value is a pattern, not a file.
-    private static let findPatterns: Set<String> = ["-name", "-iname", "-path", "-ipath", "-regex", "-iregex", "-wholename",
-                                                    "-iwholename", "-lname", "-ilname"]
-    /// Characters that make a word a line for some program to run.
-    private static let lineScalars = CharacterSet(charactersIn: " \t\n;&|<>$`")
-
-    private static func judge(_ commands: [[ShellWord]], home: String, cwds start: Set<String>, depth: Int) -> SecretRead {
-        var cwds: Set<String>? = start
-        var placed: [PlacedWord] = []
+    /// What judging a line gathers: the words placed, the verdict so far, and whether a command of it prints the
+    /// environment or reads the keychain (ArisRiskPolicy+SecretDumps).
+    struct SecretFindings {
         var verdict = SecretRead.none
-        for all in commands {
-            let words = all.filter { !$0.redirected }
-            var index = 0
-            while index < words.count, isAssignment(words[index]) { index += 1 }
-            // The program, past those that only run the next one (env, nohup, timeout, xargs, sudo…) and their options.
-            var nameIndex: Int?
-            var probe = index, wrapped = false
-            while probe < words.count {
-                let word = words[probe]
-                if !word.expands, wrappers.contains(word.text) { wrapped = true; probe += 1; continue }
-                if wrapped, word.text.hasPrefix("-") || isAssignment(word)
-                    || word.text.range(of: #"^[0-9][0-9.]*[smhd]?$"#, options: .regularExpression) != nil { probe += 1; continue }
-                nameIndex = probe
+        var placed: [PlacedWord] = []
+        var dumps = false
+        mutating func note(_ read: SecretRead) { verdict = max(verdict, read) }
+        /// A dump: a secret read, and marked as one.
+        mutating func noteDump(_ read: SecretRead) {
+            note(read)
+            if read == .secret { dumps = true }
+        }
+        /// What a line run inside this one found.
+        mutating func absorb(_ inner: SecretFindings) {
+            note(inner.verdict)
+            dumps = dumps || inner.dumps
+        }
+    }
+
+    /// Characters that make a word a line for some program to run, when a program runs it.
+    static let lineScalars = CharacterSet(charactersIn: " \t\n;&|<>$`")
+
+    static func judge(_ line: [ShellCommand], home: String, cwds start: Set<String>?, depth: Int) -> SecretRead {
+        findings(line, home: home, cwds: start, depth: depth).verdict
+    }
+
+    /// `judge`'s findings: the verdict, and whether a command of the line prints the environment or reads the keychain.
+    static func findings(_ line: [ShellCommand], home: String, cwds start: Set<String>?, depth: Int) -> SecretFindings {
+        var cwds = start
+        var found = SecretFindings()
+        for position in line.indices {
+            judgeCommand(line[position], line: line, position: position, home: home, cwds: &cwds, depth: depth, found: &found)
+        }
+        found.note(judgePlaced(found.placed, home: home))
+        return found
+    }
+
+    /// A shell line some command runs (sh -c, eval, git -c core.pager=…, ssh's remote command), in the same folders:
+    /// possible unless it reads fully and is clean.
+    static func judgeLine(_ text: String, expands: Bool, home: String, cwds: Set<String>?, depth: Int) -> SecretFindings {
+        guard depth < 4, !expands, let inner = shellLine(text, home: home), let cwds else {
+            var found = SecretFindings()
+            found.note(rawWordsReachSecret(text, home: home) ? .secret : .possible)
+            return found
+        }
+        return findings(inner, home: home, cwds: cwds, depth: depth + 1)
+    }
+
+    private static func judgeCommand(_ command: ShellCommand, line: [ShellCommand], position: Int, home: String,
+                                     cwds: inout Set<String>?, depth: Int, found: inout SecretFindings) {
+        let words = command.words.filter { !$0.redirected }
+        // A redirection's file is opened wherever it stands (< .netrc cat): a file, judged by its name too.
+        for word in command.words where word.redirected {
+            found.placed += place(word, text: word.text, cwds: cwds, home: home, byName: true, recursive: false)
+        }
+        // A here-document the shell expands can run anything ($(…) in it).
+        if command.heredocs.contains(where: \.expands) { found.note(.possible) }
+        let plan = secretPlan(words, home: home)
+        if let rewritten = plan.rewritten {
+            // env -S: the command its split string makes, with the words after it, judged instead.
+            guard depth < 4 else { found.note(.possible); return }
+            var again = command
+            again.words = rewritten + command.words.filter(\.redirected)
+            judgeCommand(again, line: line, position: position, home: home, cwds: &cwds, depth: depth + 1, found: &found)
+            return
+        }
+        if plan.unsure { found.note(.possible) }
+        let program = plan.program.map { (words[$0].text as NSString).lastPathComponent } ?? ""
+        // The environment printed or the keychain read (env with no command, printenv, ps -E, security find-…).
+        if plan.printsEnvironment { found.noteDump(.secret) }
+        if let index = plan.program { found.noteDump(dumpRead(program, words, at: index, plan: plan)) }
+        let start = plan.program ?? words.count
+        let arguments = plan.program.map { Array(words[($0 + 1)...]) } ?? []
+        let reads = fileReaders.contains(program)
+        let recursive = readsRecursively(program: program, arguments: arguments)
+        // The folder it runs in: its own (env -C, sudo -D, git -C) or the shell's.
+        let here = plan.folder.map { folder(of: words[$0], in: cwds) } ?? cwds
+        // The folder itself, for a program that searches it whole without being given one (rg, find).
+        if recursive, let folders = here, folders.contains(where: { holdsSecrets($0, home: home) }) { found.note(.possible) }
+        func add(_ word: ShellWord, _ text: String, byName: Bool, pattern: Bool = false, in folders: Set<String>?) {
+            found.placed += place(word, text: text, cwds: folders, home: home, byName: byName, recursive: recursive, pattern: pattern)
+        }
+        for (index, word) in words.enumerated() {
+            let folders = index > start ? here : cwds
+            switch plan.roles[index] {
+            case .run?:
+                continue
+            case .assignment?:
+                // NAME=value: a program may run its value (GIT_PAGER, LESSOPEN, BASH_ENV): whitespace or a shell
+                // character in it can't be told.
+                let value = valueAfterEquals(word.text)
+                add(word, value, byName: false, in: cwds)
+                if value.unicodeScalars.contains(where: lineScalars.contains) || word.expands { found.note(.possible) }
+                continue
+            case .text?:
+                add(word, word.text, byName: false, pattern: true, in: folders)
+                continue
+            case .file?:
+                add(word, word.text, byName: true, in: folders)
+                continue
+            case .attachedFile(let text)?:
+                add(word, text, byName: true, in: folders)
+                if word.expands { found.note(.possible) }
+                continue
+            case .value?:
+                if word.text.hasPrefix("-") { break }
+                add(word, word.text, byName: false, in: cwds)
+                continue
+            case nil:
                 break
             }
-            let program = nameIndex.map { (words[$0].text as NSString).lastPathComponent } ?? ""
-            if program == "eval" { return .possible }
-            // xargs runs a command on whatever its input names, find -exec on every file found: neither can be told.
-            if program == "xargs" || words[index..<(nameIndex ?? words.count)].contains(where: { $0.text == "xargs" })
-                || words.contains(where: { ["-exec", "-execdir", "-ok", "-okdir"].contains($0.text) }) {
-                verdict = max(verdict, .possible)
-            }
-            // A shell with a -c flag anywhere after it: its script is a line of its own (read below); the shell that is
-            // the program with no script and no file runs whatever comes in on its input.
-            var scripts: [Int] = []
-            for position in words.indices where position >= index && shells.contains((words[position].text as NSString).lastPathComponent) {
-                let later = words.indices.filter { $0 > position }
-                if let flag = later.first(where: { words[$0].text.range(of: #"^-[a-zA-Z]*c[a-zA-Z]*$"#, options: .regularExpression) != nil }) {
-                    if flag + 1 < words.count { scripts.append(flag + 1) } else { verdict = max(verdict, .possible) }
-                } else if position == nameIndex, !later.contains(where: { !words[$0].text.hasPrefix("-") }) {
-                    verdict = max(verdict, .possible)
-                }
-            }
-            let arguments = nameIndex.map { Array(words[($0 + 1)...]) } ?? []
-            let patterns = patternPositions(program: program, words: words, after: nameIndex)
-            let reads = fileReaders.contains(program)
-            let recursive = readsRecursively(program: program, arguments: arguments)
-            // The folder itself, for a program that searches it whole without being given one (rg, find).
-            if recursive, let folders = cwds, folders.contains(where: { holdsSecrets($0, home: home) }) { verdict = max(verdict, .possible) }
-            func add(_ word: ShellWord, _ text: String, byName: Bool) {
-                placed += place(word, text: text, cwds: cwds, home: home, byName: byName, recursive: recursive)
-            }
-            // A redirection's file is opened wherever it stands (< .netrc cat): a file, judged by its name too.
-            for word in all where word.redirected { add(word, word.text, byName: true) }
-            for (position, word) in words.enumerated() where !scripts.contains(position) {
-                if position < index {
-                    add(word, valueAfterEquals(word.text), byName: false)
-                    continue
-                }
-                if word.text.hasPrefix("-") {
-                    // An option: what follows its "=", and the option itself only when it holds a path (-I/x).
-                    if word.text.contains("=") { add(word, valueAfterEquals(word.text), byName: false) }
-                    if word.text.contains("/") && (isSecret(word.text, work: workFolder(home: home)) || inSecretPlace(word.text, home: home)) { return .secret }
-                    if word.expands { verdict = max(verdict, .possible) }
-                    continue
-                }
-                // A word holding whitespace or a shell character is a line for some program to run: it can't be told.
-                if position != nameIndex, word.text.unicodeScalars.contains(where: lineScalars.contains) { verdict = max(verdict, .possible) }
-                add(word, word.text, byName: reads && position > (nameIndex ?? words.count) && !patterns.contains(position))
-                if word.text.contains("=") { add(word, valueAfterEquals(word.text), byName: false) }
-            }
-            // Each shell script, in the same folder: possible unless it reads fully and is clean.
-            for script in scripts {
-                let line = words[script]
-                guard depth < 4, !line.expands, let inner = shellCommands(line.text, home: home), let folders = cwds else {
-                    if rawWordsReachSecret(line.text, home: home) { return .secret }
-                    verdict = max(verdict, .possible)
-                    continue
-                }
-                let nested = judge(inner, home: home, cwds: folders, depth: depth + 1)
-                if nested == .secret { return .secret }
-                verdict = max(verdict, nested)
-            }
-            if nameIndex != nil { cwds = changedFolder(name: program, arguments: arguments, cwds: cwds, home: home) }
-        }
-        return max(verdict, judgePlaced(placed, home: home))
-    }
-
-    /// The positions of a command's words that are patterns or scripts, not files: grep's (rg's…) first word unless -e or
-    /// -f gives it, sed's and awk's script unless -e or -f does, the word after -e, find's -name (-path…) values.
-    private static func patternPositions(program: String, words: [ShellWord], after nameIndex: Int?) -> Set<Int> {
-        guard let nameIndex else { return [] }
-        let start = nameIndex + 1
-        var patterns: Set<Int> = []
-        if program == "find" {
-            for position in start..<max(start, words.count - 1) where findPatterns.contains(words[position].text) { patterns.insert(position + 1) }
-            return patterns
-        }
-        let awk = ["awk", "gawk"].contains(program)
-        guard grepLike.contains(program) || program == "sed" || awk else { return [] }
-        let takesValue: Set<String> = program == "sed" ? ["-i", "-l"] : awk ? ["-F", "-v"] : valueOptions
-        let givesScript: Set<String> = awk ? ["-f"] : ["-e", "--regexp", "--expression", "-f", "--file"]
-        var given = false, positional: Int?, position = start
-        while position < words.count {
-            let text = words[position].text
-            if givesScript.contains(text) {
-                given = true
-                if ["-e", "--regexp", "--expression"].contains(text), position + 1 < words.count { patterns.insert(position + 1) }
-                position += 2
+            if word.text.hasPrefix("-") {
+                // An option: what follows its "=", and the option itself only when it holds a path (-I/x).
+                if word.text.contains("=") { add(word, valueAfterEquals(word.text), byName: false, in: folders) }
+                if word.text.contains("/") && (isSecret(word.text, work: workFolder(home: home)) || inSecretPlace(word.text, home: home)) { found.note(.secret) }
+                if word.expands { found.note(.possible) }
                 continue
             }
-            if text.hasPrefix("--regexp=") || text.hasPrefix("--file=") || text.hasPrefix("--expression=") { given = true }
-            if text.hasPrefix("-") && text != "-" { position += takesValue.contains(text) ? 2 : 1; continue }
-            if positional == nil { positional = position }
-            position += 1
+            // Whitespace or a shell character in a word its program may run as a line: it can't be told. A program
+            // known to read its words as data only (grep's pattern, git's message, cat's file) keeps them as words.
+            if index > start, !plan.dataArguments, word.text.unicodeScalars.contains(where: lineScalars.contains) { found.note(.possible) }
+            add(word, word.text, byName: reads && index > start, in: folders)
+            if word.text.contains("=") { add(word, valueAfterEquals(word.text), byName: false, in: folders) }
         }
-        if !given, let positional { patterns.insert(positional) }
-        return patterns
+        // Files it changes in place (sed -i) outside Aris's work folder, or where it can't be told.
+        for index in plan.workFolderOnly {
+            let paths = place(words[index], text: words[index].text, cwds: here, home: home, byName: false, recursive: false).first?.paths
+            let work = workFolder(home: home)
+            if words[index].expands || !(paths.map { !$0.isEmpty && $0.allSatisfy { isInside(followLinks($0), work) } } ?? false) { found.note(.possible) }
+        }
+        // Each line it runs, in its folder: possible unless it reads fully and is clean.
+        for script in plan.lines {
+            found.absorb(judgeLine(script.text, expands: script.expands, home: home, cwds: here, depth: depth))
+        }
+        for code in plan.codes {
+            found.noteDump(codeRead(code.text, expands: code.expands, language: code.language, home: home))
+        }
+        // What it runs from its input: a here-document's text, or (from a pipe or the terminal) anything. A program fed
+        // an input (a pipe, a here-document, a < file) is told only when its input is data to it (stdinData), or it is a
+        // shell or a language judged above, or xargs (its items, below). A shell or a language with more than one input
+        // redirection (a later < or << takes the place of the first) can't be told which it runs (fix134 review).
+        let inputs = command.heredocs.count + command.words.filter { $0.redirected && $0.input }.count
+        if plan.input != .data, inputs > 1 { found.note(.possible) }
+        switch plan.input {
+        case .data:
+            let fed = command.piped || !command.heredocs.isEmpty || command.words.contains { $0.redirected && $0.input }
+            // git's input is data only to its data subcommands (readGit sets dataArguments for exactly those).
+            let dataInput = stdinData.contains(program) && (program != "git" || plan.dataArguments)
+            if fed, plan.program != nil, plan.runs.isEmpty, !dataInput { found.note(.possible) }
+        case .shell:
+            if let document = command.heredocs.last {
+                found.absorb(judgeLine(document.text, expands: document.expands, home: home, cwds: here, depth: depth))
+            } else {
+                found.note(.possible)
+            }
+        case .code(let language):
+            if let document = command.heredocs.last {
+                found.noteDump(codeRead(document.text, expands: document.expands, language: language, home: home))
+            } else {
+                found.note(.possible)
+            }
+        }
+        // Commands run on items: xargs on what its input names, find -exec on what it finds.
+        for run in plan.runs {
+            judgeRun(run, command: command, line: line, position: position, home: home, cwds: here, depth: depth, found: &found)
+        }
+        if plan.program != nil { cwds = changedFolder(name: program, arguments: arguments, cwds: cwds, home: home) }
+    }
+
+    /// A command xargs or find -exec runs on items: judged with each item standing for what it can be (anything below
+    /// the folders the items come from, read whole), and with the items' names when it reads files. Items of unknown
+    /// origin (xargs fed by anything but a command that lists files), or spliced into a larger word, can't be told.
+    private static func judgeRun(_ run: SecretRun, command: ShellCommand, line: [ShellCommand], position: Int, home: String,
+                                 cwds: Set<String>?, depth: Int, found: inout SecretFindings) {
+        var items: SecretItems?
+        switch run.source {
+        case .found(let listed):
+            items = listed
+        case .input:
+            let ownInput = command.words.contains { $0.redirected && $0.input } || !command.heredocs.isEmpty
+            items = ownInput ? nil : inputItems(line, before: position, home: home)
+        }
+        if items == nil { found.note(.possible) }
+        let roots = (items?.roots ?? []).flatMap { absolute($0, in: cwds) }
+        var inner: [ShellWord] = []
+        for word in run.words {
+            if let replace = run.replace, word.text.contains(replace) {
+                if word.text == replace { inner += roots.isEmpty ? [ShellWord(text: ".")] : roots; continue }
+                // An item spliced into a larger word (a script's text included): what it makes can't be told.
+                found.note(.possible)
+                var spliced = word
+                spliced.text = word.text.replacingOccurrences(of: replace, with: ".")
+                inner.append(spliced)
+                continue
+            }
+            inner.append(word)
+        }
+        if run.replace == nil { inner += roots }
+        guard depth < 4, !inner.isEmpty else { found.note(.possible); return }
+        // find -execdir runs in each found file's folder: relative words there can't be told.
+        var runFolders: Set<String>? = run.inFoundFolder ? nil : cwds
+        let ran = ShellCommand(words: inner)
+        judgeCommand(ran, line: [ran], position: 0, home: home, cwds: &runFolders, depth: depth + 1, found: &found)
+        guard let items else { return }
+        let innerPlan = secretPlan(inner, home: home)
+        let reads = innerPlan.program.map { fileReaders.contains((inner[$0].text as NSString).lastPathComponent) } ?? false
+        for root in items.roots {
+            found.placed += place(root, text: root.text, cwds: cwds, home: home, byName: false, recursive: true)
+        }
+        for name in items.names {
+            let file = (name.text as NSString).lastPathComponent
+            found.placed += place(name, text: file, cwds: cwds, home: home, byName: reads, recursive: false, pattern: !reads)
+        }
+    }
+
+    /// A word for each folder it can name, made absolute (find -execdir's {} is read away from the shell's folder).
+    private static func absolute(_ word: ShellWord, in cwds: Set<String>?) -> [ShellWord] {
+        guard !word.text.hasPrefix("/"), let cwds else { return [word] }
+        return cwds.sorted().map { folder in
+            var made = word
+            made.text = standardized(folder + "/" + word.text)
+            return made
+        }
+    }
+
+    /// The folders a command's own folder word (env -C, sudo -D, git -C) names, from the shell's; nil when it can't be told.
+    private static func folder(of word: ShellWord, in cwds: Set<String>?) -> Set<String>? {
+        if word.expands || word.glob || word.brace { return nil }
+        if word.text.hasPrefix("/") { return [standardized(word.text)] }
+        return cwds.map { Set($0.map { standardized($0 + "/" + word.text) }) }
     }
 
     /// Whether a program reads whole folders: grep with -r/-R/--recursive, rg, ag and ack always, cp -r/-R/-a, find, du -a,
@@ -272,16 +377,20 @@ extension ArisRiskPolicy {
     }
 
     /// The paths a word can name, from each working folder it may be read in.
-    private static func place(_ word: ShellWord, text: String, cwds: Set<String>?, home: String, byName: Bool, recursive: Bool) -> [PlacedWord] {
+    static func place(_ word: ShellWord, text: String, cwds: Set<String>?, home: String, byName: Bool, recursive: Bool,
+                      pattern: Bool = false) -> [PlacedWord] {
         guard !text.isEmpty else { return [] }
         let bare = !text.contains("/")
-        // A path is judged by its name too, wherever it stands.
-        let named = byName || !bare
-        if text.hasPrefix("/") { return [PlacedWord(word: word, text: text, paths: [standardized(text)], bare: false, byName: true, recursive: recursive)] }
+        // A path is judged by its name too, wherever it stands; a pattern never is.
+        let named = !pattern && (byName || !bare)
+        func placed(_ paths: [String]?) -> PlacedWord {
+            PlacedWord(word: word, text: text, paths: paths, bare: bare, byName: named, recursive: recursive, pattern: pattern)
+        }
+        if text.hasPrefix("/") { return [placed([standardized(text)])] }
         // A "~" the shell left alone (quoted) is a folder named "~"; judged as home too, to be safe.
         let tilde = text == "~" || text.hasPrefix("~/") ? [expand(text, home: home)] : []
-        guard let cwds else { return [PlacedWord(word: word, text: text, paths: tilde.isEmpty ? nil : tilde, bare: bare, byName: named, recursive: recursive)] }
-        return [PlacedWord(word: word, text: text, paths: cwds.sorted().map { standardized($0 + "/" + text) } + tilde, bare: bare, byName: named, recursive: recursive)]
+        guard let cwds else { return [placed(tilde.isEmpty ? nil : tilde)] }
+        return [placed(cwds.sorted().map { standardized($0 + "/" + text) } + tilde)]
     }
 
     private static func judgePlaced(_ placed: [PlacedWord], home: String) -> SecretRead {
@@ -297,7 +406,7 @@ extension ArisRiskPolicy {
         var verdict = SecretRead.none
         for word in placed {
             if word.word.expands || word.word.brace { verdict = max(verdict, .possible); continue }
-            if word.bare, bareKeyFile(word.text) { return .secret }
+            if word.bare, !word.pattern, bareKeyFile(word.text) { return .secret }
             guard let paths = word.paths else { verdict = max(verdict, .possible); continue }
             for path in paths {
                 let followed = followLinks(path)
@@ -327,19 +436,30 @@ extension ArisRiskPolicy {
     /// - the path as written and the path with its links followed are both in a skill folder (a link that leads out of
     ///   the skill folders is untrusted, wherever it leads);
     /// - it is a file, not a folder (a folder's entries are never looked into);
+    /// - it has one name only: a hard link there (st_nlink > 1) may be ~/.ssh/id_rsa under another name (1.3.4);
     /// - neither name is a secret's (id_rsa, .env…).
     private static func isSkillFile(_ word: PlacedWord, path: String, followed: String, skills: [String]) -> Bool {
         guard !word.word.expands, !word.word.glob, !word.word.brace, !word.text.contains("..") else { return false }
-        guard inSkills(path, skills), inSkills(followed, skills), !isFolder(followed) else { return false }
+        guard inSkills(path, skills), inSkills(followed, skills), !isFolder(followed), !hasOtherNames(followed) else { return false }
         return ![path, followed].contains { namesSecret(($0 as NSString).lastPathComponent.lowercased()) }
+    }
+
+    /// A file there now with more than one name (a hard link: its other name may be anywhere).
+    static func hasOtherNames(_ path: String) -> Bool {
+        var info = stat()
+        return path.hasPrefix("/") && stat(path, &info) == 0 && info.st_nlink > 1
     }
 
     private static func inSkills(_ path: String, _ skills: [String]) -> Bool { skills.contains { isInside(path, $0) } }
 
-    /// On a path's components (resolved, standardised): a secret place by its name, or ~/.config/gh. Aris's own work
-    /// folder holds none.
+    /// The system's password files (read with sudo: `sudo cat /etc/master.passwd`).
+    static let systemSecretFiles = ["/etc/master.passwd", "/private/etc/master.passwd", "/etc/shadow", "/etc/gshadow"]
+
+    /// On a path's components (resolved, standardised): a secret place by its name, or ~/.config/gh, or one of the
+    /// system's password files. Aris's own work folder holds none.
     static func inSecretPlace(_ path: String, home: String) -> Bool {
         guard !isInside(path, workFolder(home: home)) else { return false }
+        if systemSecretFiles.contains(where: { isInside(path, $0) }) { return true }
         let parts = path.lowercased().split(separator: "/").map(String.init)
         return parts.contains(where: secretComponents.contains) || zip(parts, parts.dropFirst()).contains { $0 == ".config" && $1 == "gh" }
     }
@@ -349,6 +469,7 @@ extension ArisRiskPolicy {
     /// holds no key by being there).
     static func holdsSecrets(_ folder: String, home: String) -> Bool {
         folder == "/" || inSecretPlace(folder, home: home) || homeSecretPlaces.contains { isInside(home + "/" + $0, folder) }
+            || systemSecretFiles.contains { isInside($0, folder) }
     }
 
     /// A folder there now (links followed).
@@ -362,14 +483,14 @@ extension ArisRiskPolicy {
         path.hasPrefix("/") ? URL(fileURLWithPath: path).resolvingSymlinksInPath().standardized.path : path
     }
 
-    private static func standardized(_ path: String) -> String { (path as NSString).standardizingPath }
+    static func standardized(_ path: String) -> String { (path as NSString).standardizingPath }
 
-    private static func isAssignment(_ word: ShellWord) -> Bool {
+    static func isAssignment(_ word: ShellWord) -> Bool {
         word.text.range(of: #"^[A-Za-z_][A-Za-z0-9_]*="#, options: .regularExpression) != nil
     }
 
     /// What follows a word's first "=", a leading ~/ as the home folder.
-    private static func valueAfterEquals(_ text: String) -> String {
+    static func valueAfterEquals(_ text: String) -> String {
         guard let equals = text.firstIndex(of: "=") else { return text }
         let value = String(text[text.index(after: equals)...])
         return value.hasPrefix("~/") ? "~" + value.dropFirst() : value

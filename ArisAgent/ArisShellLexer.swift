@@ -3,9 +3,9 @@
 //  aris-agent
 //
 //  A shell line read the way the shell reads it, for ArisRiskPolicy+Secrets: quotes and backslash escapes taken off,
-//  $HOME and ~ expanded, words split into simple commands at ; && || | & and line breaks, redirections marked. What it
-//  doesn't read the way the shell will ($(…), `…`, heredocs, subshells…) makes it give up (nil), and the caller fails
-//  closed. Pure (tested).
+//  $HOME and ~ expanded, words split into simple commands at ; && || | & and line breaks, redirections marked, a
+//  command fed by a pipe marked, and a here-document's text kept with its command. What it doesn't read the way the
+//  shell will ($(…), `…`, here-strings, subshells…) makes it give up (nil), and the caller fails closed. Pure (tested).
 //
 
 import Foundation
@@ -24,27 +24,60 @@ extension ArisRiskPolicy {
         var quoted = false
         /// Written after a redirection (<, >, >>…): a file the shell opens.
         var redirected = false
+        /// Written after < (or <>): the file is the command's input.
+        var input = false
+    }
+
+    /// A here-document: the text a command reads as its input.
+    struct ShellHeredoc {
+        var text: String
+        /// Its delimiter was unquoted and the text holds $ or `: the shell expands (and may run) parts of it.
+        var expands: Bool
+    }
+
+    /// One simple command of a line.
+    struct ShellCommand {
+        var words: [ShellWord] = []
+        /// Its input is the output of the command before it (`|`).
+        var piped = false
+        /// Its here-documents, in order (the last is its input).
+        var heredocs: [ShellHeredoc] = []
     }
 
     /// A line as simple commands in order, each its words; nil when it holds what this doesn't read the way the shell
-    /// will: an unbalanced quote, a heredoc or here-string, $(…), $((…)), `…`, <(…) or >(…), a subshell, $'…', $"…", or a
-    /// line that ends in a backslash.
+    /// will: an unbalanced quote, an unclosed here-document or a here-string, $(…), $((…)), `…`, <(…) or >(…), a
+    /// subshell, $'…', $"…", or a line that ends in a backslash.
     static func shellCommands(_ line: String, home: String) -> [[ShellWord]]? {
+        shellLine(line, home: home)?.map(\.words)
+    }
+
+    /// `shellCommands` with each command's pipe mark and here-documents.
+    static func shellLine(_ line: String, home: String) -> [ShellCommand]? {
         var lexer = ShellLexer(scalars: Array(line.unicodeScalars), home: home)
         return lexer.lex()
     }
 }
 
-/// The lexer behind `ArisRiskPolicy.shellCommands`.
+/// The lexer behind `ArisRiskPolicy.shellLine`.
 private struct ShellLexer {
+    /// A here-document whose text starts after the current line.
+    struct Pending {
+        let command: Int
+        let delimiter: String
+        let stripTabs: Bool
+        let quoted: Bool
+    }
+
     let scalars: [Unicode.Scalar]
     let home: String
     var index = 0
-    var commands: [[ArisRiskPolicy.ShellWord]] = [[]]
+    var commands: [ArisRiskPolicy.ShellCommand] = [ArisRiskPolicy.ShellCommand()]
     var word = ArisRiskPolicy.ShellWord()
     var inWord = false
     var redirectNext = false
+    var inputNext = false
     var unquotedBrace = false
+    var pending: [Pending] = []
 
     init(scalars: [Unicode.Scalar], home: String) {
         self.scalars = scalars
@@ -54,6 +87,8 @@ private struct ShellLexer {
     private func at(_ offset: Int) -> Unicode.Scalar? {
         index + offset < scalars.count ? scalars[index + offset] : nil
     }
+
+    private static func isBreak(_ scalar: Unicode.Scalar) -> Bool { ArisCommandPolicy.isLineBreak(scalar) }
 
     private mutating func add(_ scalar: Unicode.Scalar) {
         inWord = true
@@ -68,29 +103,33 @@ private struct ShellLexer {
     private mutating func endWord() {
         if inWord {
             word.redirected = redirectNext
+            word.input = redirectNext && inputNext
             word.brace = unquotedBrace && word.text != "{}"
-            commands[commands.count - 1].append(word)
+            commands[commands.count - 1].words.append(word)
             redirectNext = false
+            inputNext = false
         }
         word = ArisRiskPolicy.ShellWord()
         inWord = false
         unquotedBrace = false
     }
 
-    private mutating func endCommand() {
+    private mutating func endCommand(piped: Bool = false) {
         endWord()
-        if !(commands.last?.isEmpty ?? true) { commands.append([]) }
+        if let last = commands.last, !last.words.isEmpty || !last.heredocs.isEmpty { commands.append(ArisRiskPolicy.ShellCommand()) }
+        if piped { commands[commands.count - 1].piped = true }
     }
 
-    mutating func lex() -> [[ArisRiskPolicy.ShellWord]]? {
+    mutating func lex() -> [ArisRiskPolicy.ShellCommand]? {
         while let scalar = at(0) {
             switch scalar {
             case " ", "\t":
                 endWord(); index += 1
-            case _ where ArisCommandPolicy.isLineBreak(scalar):
+            case _ where Self.isBreak(scalar):
                 endCommand(); index += 1
+                guard readHeredocs() else { return nil }
             case "#" where !inWord:
-                while let next = at(0), !ArisCommandPolicy.isLineBreak(next) { index += 1 }
+                while let next = at(0), !Self.isBreak(next) { index += 1 }
             case ";":
                 endCommand(); index += 1
             case "&":
@@ -98,11 +137,13 @@ private struct ShellLexer {
                     endWord(); index += 2
                     if at(0) == ">" { index += 1 }
                     redirectNext = true
+                    inputNext = false
                 } else {
                     endCommand(); index += at(1) == "&" ? 2 : 1
                 }
             case "|":
-                endCommand(); index += (at(1) == "|" || at(1) == "&") ? 2 : 1
+                let logical = at(1) == "|"
+                endCommand(piped: !logical); index += (logical || at(1) == "&") ? 2 : 1
             case "(", ")":
                 return nil
             case "<", ">":
@@ -113,7 +154,7 @@ private struct ShellLexer {
                 guard doubleQuoted() else { return nil }
             case "\\":
                 guard let next = at(1) else { return nil }
-                if ArisCommandPolicy.isLineBreak(next) { index += 2; continue }
+                if Self.isBreak(next) { index += 2; continue }
                 word.quoted = true; add(next); index += 2
             case "`":
                 return nil
@@ -130,18 +171,23 @@ private struct ShellLexer {
             }
         }
         endWord()
-        return commands.filter { !$0.isEmpty }
+        // A here-document whose text never came (no line after it) is not read here.
+        guard pending.isEmpty else { return nil }
+        return commands.filter { !$0.words.isEmpty }
     }
 
-    /// <, >, >>, >|, <>, n>, >&n, <&n, >&- (a duplicated descriptor is no file); a heredoc, here-string or process
-    /// substitution is not read here.
+    /// <, >, >>, >|, <>, n>, >&n, <&n, >&- (a duplicated descriptor is no file), and a here-document's start (<<, <<-);
+    /// a here-string, process substitution, or a here-document for another descriptor (3<<EOF: not the program's
+    /// input, fix134 review) is not read here.
     private mutating func redirect(_ scalar: Unicode.Scalar) -> Bool {
+        var descriptor = false
         if inWord, !word.quoted, !word.text.isEmpty, word.text.unicodeScalars.allSatisfy({ ("0"..."9").contains($0) }) {
             word = ArisRiskPolicy.ShellWord(); inWord = false; unquotedBrace = false
+            descriptor = true
         } else {
             endWord()
         }
-        if scalar == "<", at(1) == "<" { return false }
+        if scalar == "<", at(1) == "<" { return at(2) == "<" || descriptor ? false : heredocStart() }
         if at(1) == "(" { return false }
         index += 1
         if scalar == ">", at(0) == ">" || at(0) == "|" { index += 1 } else if scalar == "<", at(0) == ">" { index += 1 }
@@ -153,6 +199,60 @@ private struct ShellLexer {
             index += 1
         }
         redirectNext = true
+        inputNext = scalar == "<"
+        return true
+    }
+
+    /// << or <<- and its delimiter (quoted in whole or part: the text is taken as it is); a delimiter with $ or ` in
+    /// it, or none, is not read here. The text is read after the line ends (`readHeredocs`).
+    private mutating func heredocStart() -> Bool {
+        index += 2
+        var stripTabs = false
+        if at(0) == "-" { stripTabs = true; index += 1 }
+        while at(0) == " " || at(0) == "\t" { index += 1 }
+        var delimiter = "", quoted = false
+        while let scalar = at(0), scalar != " ", scalar != "\t", !Self.isBreak(scalar), !";&|<>()".unicodeScalars.contains(scalar) {
+            switch scalar {
+            case "'", "\"":
+                quoted = true; index += 1
+                while let next = at(0), next != scalar {
+                    if scalar == "\"", next == "$" || next == "`" || next == "\\" { return false }
+                    delimiter.unicodeScalars.append(next); index += 1
+                }
+                guard at(0) == scalar else { return false }
+                index += 1
+            case "\\":
+                guard let next = at(1), !Self.isBreak(next) else { return false }
+                quoted = true; delimiter.unicodeScalars.append(next); index += 2
+            case "$", "`":
+                return false
+            default:
+                delimiter.unicodeScalars.append(scalar); index += 1
+            }
+        }
+        guard !delimiter.isEmpty, !delimiter.unicodeScalars.contains(where: Self.isBreak) else { return false }
+        pending.append(Pending(command: commands.count - 1, delimiter: delimiter, stripTabs: stripTabs, quoted: quoted))
+        return true
+    }
+
+    /// The text of each here-document started on the line just ended, up to its delimiter's own line.
+    private mutating func readHeredocs() -> Bool {
+        for document in pending {
+            var text = "", closed = false
+            while index < scalars.count {
+                var end = index
+                while end < scalars.count, !Self.isBreak(scalars[end]) { end += 1 }
+                var line = String(String.UnicodeScalarView(scalars[index..<end]))
+                if document.stripTabs { line = String(line.drop { $0 == "\t" }) }
+                index = min(end + 1, scalars.count)
+                if line == document.delimiter { closed = true; break }
+                text += line + "\n"
+            }
+            guard closed else { return false }
+            let expands = !document.quoted && text.unicodeScalars.contains { $0 == "$" || $0 == "`" }
+            commands[document.command].heredocs.append(ArisRiskPolicy.ShellHeredoc(text: text, expands: expands))
+        }
+        pending = []
         return true
     }
 
@@ -175,7 +275,7 @@ private struct ShellLexer {
             case "\\":
                 guard let next = at(1) else { return false }
                 if ["$", "`", "\"", "\\"].contains(next) { add(next); index += 2 }
-                else if ArisCommandPolicy.isLineBreak(next) { index += 2 }
+                else if Self.isBreak(next) { index += 2 }
                 else { add(scalar); index += 1 }
             case "`":
                 return false
@@ -223,7 +323,7 @@ private struct ShellLexer {
     /// ~ and ~/… at a word's start are the home folder; ~user, ~+ and ~- can't be told here.
     private mutating func tilde() {
         let next = at(1)
-        if next == nil || next == "/" || next == " " || next == "\t" || next.map(ArisCommandPolicy.isLineBreak) == true
+        if next == nil || next == "/" || next == " " || next == "\t" || next.map(Self.isBreak) == true
             || [";", "&", "|", "<", ">"].contains(next!) {
             add(home)
         } else {

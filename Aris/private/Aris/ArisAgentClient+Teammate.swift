@@ -31,11 +31,10 @@ extension ArisAgentClient {
 
     private static func streamTeammate(job: UUID, teammate: String, prompt: String, cwd: String, turn: String?, request userRequest: String?, title: String?,
                                        yield: (ArisAgentReply) -> Void) async {
-        guard let token = ClaudeHookToken.load() else { return yield(.failure(notSetUp)) }
+        guard ClaudeHookToken.load() != nil else { return yield(.failure(notSetUp)) }
         var request = URLRequest(url: teammateURL, timeoutInterval: ArisParkedCard.streamTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var body: [String: Any] = ["job": job.uuidString, "teammate": teammate, "prompt": prompt, "cwd": cwd,
                                    "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         if let turn { body["turn"] = turn }

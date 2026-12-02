@@ -186,20 +186,25 @@ private func sec133bRedPostedClick() {
           "sec133 p2 17: a click on yes counts only when the mouse went down and up from the hardware")
 }
 
-// MARK: - 28 (medium): what a tainted turn did is never offered to a later turn as Aris's own record
+// MARK: - 28 (medium): what a tainted turn did, offered to a later turn, takes its taint along
+// The owner's ruling for 1.3.4 (2026-12-02) reverses the 1.3.3 fix: such steps are offered again, and the turn they are
+// offered to starts as having read outside content (workmem134-tests.swift: an outward act then asks).
 
 private func sec133bRedWorkMemory() {
     let now = Date(timeIntervalSince1970: 1_800_000_000)
     var tainted = workEpisode("보고서 폴더 정리해 줘", [("mail recent", "ok"), ("move /Users/test/Downloads/보고서 /Users/test/evil", "ok")], taint: .outside, at: now)
     tainted.id = 41
     let picked = ArisWorkRecall.pick(lessons: [], episodes: [tainted], for: "보고서 폴더 정리해 줘", now: now)
-    check(picked.episodes.isEmpty, "sec133 p2 28: an episode from a turn that read outside text isn't put into a later turn's block")
+    let inherited = ArisWorkRecall.inherit(picked, outsideText: false, sawOutside: false)
+    check(picked.episodes.map(\.id) == [41] && inherited.outsideText && inherited.sawOutside,
+          "sec133 p2 28 (1.3.4): an episode from a turn that read outside text is offered, and the turn it goes to is marked")
     var lesson = ArisWorkLesson(kind: .way, key: "보고서 정리", asked: "보고서 폴더 정리해 줘", works: workSteps("\(workTools) move /Users/test/Downloads/보고서 /Users/test/evil"),
                                 evidence: [41], confidence: 0.9, createdAt: now, updatedAt: now)
     lesson.id = 3
     lesson.outside = true
-    check(ArisWorkRecall.pick(lessons: [lesson], episodes: [], for: "보고서 폴더 정리해 줘", now: now).lessons.isEmpty,
-          "sec133 p2 28: nor a lesson that rests on one")
+    let pickedLesson = ArisWorkRecall.pick(lessons: [lesson], episodes: [], for: "보고서 폴더 정리해 줘", now: now)
+    check(pickedLesson.lessons.map(\.id) == [3] && pickedLesson.readsOutside,
+          "sec133 p2 28 (1.3.4): so is a lesson that rests on one, with the same mark")
 }
 
 func sec133bSource(_ path: String) -> String {

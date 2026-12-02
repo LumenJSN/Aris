@@ -51,17 +51,16 @@ extension ArisAgentClient {
     }
 
     static func sendTeam(_ body: [String: Any]) async -> (Int, Data)? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var payload = body
         payload["pid"] = Int(ProcessInfo.processInfo.processIdentifier)
         if let started { payload["started"] = started }
         var request = URLRequest(url: teammatesURL, timeoutInterval: 10)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        // ArisNoStore.session: its sockets live in this process, which is what ArisPeer's socket check reads.
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        // ArisAgentWire.session: its sockets live in this process, which is what ArisPeer's socket check reads.
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return nil }
         return (status, data)
     }

@@ -58,25 +58,27 @@ final class ArisMCPIcons {
 
     private func fetch(origin: String) -> Data? {
         var candidates: [String] = []
-        if let page = get(origin + "/", maxBytes: Self.maxPage, accept: "text/html"), let html = String(data: page, encoding: .utf8) ?? String(data: page, encoding: .isoLatin1) {
-            // Only the site's own host: a page can't send Aris to fetch from somewhere else (review M1).
-            let host = URLComponents(string: origin)?.host?.lowercased()
+        // Only the site's own host: a page can't send Aris to fetch from somewhere else (review M1). It may be on this Mac
+        // or the LAN, like the server itself; nothing else may (ArisMCPLiveFetch).
+        let host = URLComponents(string: origin)?.host?.lowercased()
+        if let page = get(origin + "/", maxBytes: Self.maxPage, accept: "text/html", ownHost: host),
+           let html = String(data: page, encoding: .utf8) ?? String(data: page, encoding: .isoLatin1) {
             candidates += Self.linkedIcons(html, base: origin + "/").filter { URLComponents(string: $0)?.host?.lowercased() == host }
         }
         candidates += [origin + "/apple-touch-icon.png", origin + "/favicon.ico"]
         var seen: Set<String> = []
         for candidate in candidates.prefix(6) where seen.insert(candidate).inserted && ArisMCPOAuthCore.isSecureEndpoint(candidate) {
-            if let data = get(candidate, maxBytes: Self.maxIcon, accept: "image/*"), Self.isImage(data), let clean = Self.redrawn(data) { return clean }
+            if let data = get(candidate, maxBytes: Self.maxIcon, accept: "image/*", ownHost: host), Self.isImage(data), let clean = Self.redrawn(data) { return clean }
         }
         return nil
     }
 
-    private func get(_ address: String, maxBytes: Int, accept: String) -> Data? {
+    private func get(_ address: String, maxBytes: Int, accept: String, ownHost: String?) -> Data? {
         guard let url = URL(string: address) else { return nil }
         var request = URLRequest(url: url)
         request.timeoutInterval = 10
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        guard let reply = try? web.fetch(request, maxBytes: maxBytes).get(), reply.status == 200, !reply.body.isEmpty else { return nil }
+        guard let reply = try? web.fetch(request, maxBytes: maxBytes, ownHost: ownHost).get(), reply.status == 200, !reply.body.isEmpty else { return nil }
         return reply.body
     }
 

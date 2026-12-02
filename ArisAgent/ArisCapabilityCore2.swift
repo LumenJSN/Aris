@@ -93,8 +93,8 @@ enum ArisCore2 {
     /// whole, `name=value` only where `name=` is listed): an abbreviation or any other flag is unknown, and the part is
     /// rated as anything else (change-permanent: it asks). A lone `-` is an operand. Off the list (VM run 2 review):
     /// `env` (runs the program after it), `awk` (system(), pipes), `sed` (its `w` writes), `less` and `more` (they run
-    /// commands), `rg` (flags that run programs). A redirect, a pipe or a substitution never gets here: the splitter
-    /// refuses the whole line.
+    /// commands), `rg` (flags that run programs), `printenv` (it prints the environment: never, fix134 part 2). A
+    /// redirect, a pipe or a substitution never gets here: the splitter refuses the whole line.
     static let lookingFlags: [String: [String: Int]] = [
         "ls": ["-l": 0, "-a": 0, "-A": 0, "-h": 0, "-t": 0, "-r": 0, "-R": 0, "-1": 0, "-d": 0, "-G": 0, "-F": 0, "-S": 0],
         "cat": ["-n": 0],
@@ -118,7 +118,6 @@ enum ArisCore2 {
         "id": ["-u": 0, "-g": 0, "-G": 0, "-n": 0],
         "mdfind": ["-name": 1, "-onlyin": 1],
         "mdls": ["-name": 1],
-        "printenv": [:],
         "sort": ["-r": 0, "-n": 0, "-u": 0, "-k": 1, "-t": 1],
         "uniq": ["-c": 0, "-d": 0, "-u": 0, "-i": 0],
         "cut": ["-d": 1, "-f": 1, "-c": 1],
@@ -230,6 +229,9 @@ enum ArisCore2 {
         let lower = command.lowercased()
         if lower.contains("claude-hook-token") || lower.range(of: #"\.config/(aris|boring-notch)/[^ ]*-key"#, options: .regularExpression) != nil
             || lower.contains("/.ssh") || lower.contains("keychain") || ArisProtectedPlaces.executesComputerRuntime(command) { return .never }
+        // The environment printed (the child's carries Aris's own pass) or the keychain read: printenv, env, export -p,
+        // set, ps -E, jq env, security find-… (fix134, part 2).
+        if ArisRiskPolicy.dumpsSecrets(command, home: home) { return .never }
         // A desktop call's text in a heredoc: only its first line runs.
         if let desktop = ArisDesktopShell.parse(command, tools: tools) { return ArisCapabilityBook.effect(ofArisTools: ["desktop"] + desktop.words, stdin: desktop.text) }
         guard let pieces = ArisCommandPolicy.segments(command), !pieces.isEmpty else { return .never }

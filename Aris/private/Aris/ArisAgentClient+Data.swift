@@ -71,14 +71,13 @@ extension ArisAgentClient {
 
     /// The reply's status and JSON object; a nil status when the agent couldn't be reached or didn't answer.
     private static func sendDataStatus(_ body: [String: Any], timeout: TimeInterval) async -> (status: Int?, object: [String: Any]?) {
-        guard let token = ClaudeHookToken.load() else { return (nil, nil) }
+        guard ClaudeHookToken.load() != nil else { return (nil, nil) }
         var request = URLRequest(url: dataURL, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        // ArisNoStore.session: its sockets live in this process, which is what ArisPeer's socket check reads.
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        // ArisAgentWire.session: its sockets live in this process, which is what ArisPeer's socket check reads.
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return (nil, nil) }
         return (status, (try? JSONSerialization.jsonObject(with: data)) as? [String: Any])
     }

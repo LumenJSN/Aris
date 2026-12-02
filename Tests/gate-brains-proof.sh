@@ -11,7 +11,7 @@ mkdir -p "$OUT"
 AGENT=()
 for f in "$SRC"/ArisAgent/*.swift; do [ "$(basename "$f")" = main.swift ] || AGENT+=("$f"); done
 swiftc -Onone -target arm64-apple-macos14.0 -o "$OUT/gate-brains-proof" "${AGENT[@]}" \
-  "$SRC/Aris/private/Claude/HTTPRequestParser.swift" "$SRC/Aris/private/Claude/ClaudeHookToken.swift" "$SRC/Shared/ArisXPCTrust.swift" \
+  "$SRC/Aris/private/Claude/HTTPRequestParser.swift" "$SRC/Aris/private/Claude/ClaudeHookToken.swift" "$SRC/Aris/private/Claude/ArisAgentHandshake.swift" "$SRC/Shared/ArisXPCTrust.swift" \
   "$SRC/Aris/private/Aris/ArisBrain.swift" "$SRC/Aris/private/Aris/ArisAgentReply.swift" "$SRC/Aris/private/Aris/ArisActionGrant.swift" \
   "$SRC/Aris/private/Aris/ArisNumbers.swift" "$SRC/ArisTools/ArisWindowGrid.swift" "$SRC/ArisTools/ArisProtectedPlaces.swift" "$SRC/ArisTools/ArisUndoArguments.swift" "$SRC/Aris/private/Aris/ArisTodos.swift" \
   "$SRC/Aris/private/Aris/ArisUsage.swift" \

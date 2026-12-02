@@ -156,7 +156,7 @@ final class ArisMCPOAuth {
             return nil
         }
         var fields = [("grant_type", "refresh_token"), ("refresh_token", refreshToken), ("resource", record.resource)]
-        switch exchange(&fields, client: record.client, endpoint: record.tokenEndpoint) {
+        switch exchange(&fields, client: record.client, endpoint: record.tokenEndpoint, server: record.resource) {
         case .success(let tokens):
             record.accessToken = tokens.access
             if let rotated = tokens.refresh { record.refreshToken = rotated }
@@ -197,11 +197,12 @@ final class ArisMCPOAuth {
 
     // MARK: - Token endpoint
 
-    /// POSTs a grant to the token endpoint with the client's proof; the tokens, or why not.
-    func exchange(_ fields: inout [(String, String)], client: ArisMCPOAuthCore.Client, endpoint: String,
+    /// POSTs a grant to the token endpoint with the client's proof; the tokens, or why not. `server`: the MCP server the
+    /// grant is for (its own host may be private; any other host is pinned to public addresses: ArisMCPLiveFetch).
+    func exchange(_ fields: inout [(String, String)], client: ArisMCPOAuthCore.Client, endpoint: String, server: String,
                   timeout: TimeInterval? = nil) -> Result<ArisMCPOAuthCore.Tokens, ArisMCPOAuthCore.TokenProblem> {
         guard let request = tokenRequest(&fields, client: client, endpoint: endpoint, timeout: timeout) else { return .failure(.unreadable) }
-        switch web.fetch(request, maxBytes: Self.maxMetadata) {
+        switch web.fetch(request, maxBytes: Self.maxMetadata, ownHost: ArisMCPOAuthCore.ownHost(server)) {
         case .failure: return .failure(.refused("unreachable"))
         case .success(let reply): return ArisMCPOAuthCore.tokens(status: reply.status, body: reply.body)
         }

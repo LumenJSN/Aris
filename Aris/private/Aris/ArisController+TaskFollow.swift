@@ -16,13 +16,12 @@ extension ArisAgentClient {
 
     /// What the helper knows of these jobs; nil when it didn't answer (or is too old to keep journals).
     static func tasks(_ ids: [UUID]) async -> [ArisTaskSeen]? {
-        guard !ids.isEmpty, let token = ClaudeHookToken.load() else { return nil }
+        guard !ids.isEmpty, ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: tasksURL, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["op": "list", "jobs": ids.map(\.uuidString)]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return ArisTaskSeen.decode(data)
     }

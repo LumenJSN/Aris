@@ -155,8 +155,8 @@ final class ArisWorkDesk: @unchecked Sendable {
         let picked = ArisWorkRecall.pick(lessons: cached.lessons, episodes: cached.episodes, for: request, now: clock())
         let used = picked.lessons.map(\.id)
         if !used.isEmpty { queue.async { [self] in store.markUsed(used) } }
-        // Each turn's block carries its own random value (review 8, M2).
-        return (ArisWorkRecall.block(picked, nonce: ArisWorkRecall.nonce()), picked)
+        // Each turn's block carries its own random value (review 8, M2); what tainted turns left is fenced apart.
+        return (ArisWorkRecall.blocks(picked, nonce: ArisWorkRecall.nonce()), picked)
     }
 
     func begin(_ start: ArisWorkStart, on stream: AnyHashable) {

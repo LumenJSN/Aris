@@ -11744,6 +11744,7 @@ runFix132dTests()
 runFix133aTests()
 runAsideTests()
 runMCPAuthTests()
+runFix134PinTests()
 runRecipientTests()
 MainActor.assumeIsolated { runCctabTests() }
 MainActor.assumeIsolated { runUsageLineTests() }
@@ -11752,7 +11753,12 @@ MainActor.assumeIsolated { runSec133CardTests() }
 runSec133PeerTests()
 runSec133HookTests()
 runSec133CodexTests()
+runFix134CodexTests()
+runFix134DumpsTests()
+runFix134GitTests()
+runWorkmem134Tests()
 MainActor.assumeIsolated { runSec133bRedTests() }
 MainActor.assumeIsolated { runSec133bTests() }
+runFix134WireTests()
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

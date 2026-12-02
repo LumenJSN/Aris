@@ -19,14 +19,13 @@ extension ArisAgentClient {
 
     /// The worded line, or nil (the helper didn't answer, or had no brain to word it).
     static func reportLine(title: String, result: String, recent: String, brain: String, korean: Bool) async -> String? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: reportLineURL, timeoutInterval: ArisReportWording.wait)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["title": title, "result": result, "recent": recent,
                                                                                     "brain": brain, "korean": korean]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request), (response as? HTTPURLResponse)?.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return object["line"] as? String
     }

@@ -90,7 +90,7 @@ extension ArisMCPOAuth {
         if let userClient {
             client = userClient
         } else {
-            switch register(discovered.metadata, redirect: redirect) {
+            switch register(discovered.metadata, redirect: redirect, server: url) {
             case .failure(let status): return status
             case .success(let made): client = made
             }
@@ -121,7 +121,7 @@ extension ArisMCPOAuth {
         }
         var fields = [("grant_type", "authorization_code"), ("code", code), ("redirect_uri", redirect), ("code_verifier", pkce.verifier),
                       ("resource", resource)]
-        switch exchange(&fields, client: client, endpoint: discovered.metadata.tokenEndpoint) {
+        switch exchange(&fields, client: client, endpoint: discovered.metadata.tokenEndpoint, server: url) {
         case .failure(.invalidGrant): return Self.failed("로그인 코드가 받아들여지지 않았어요. 다시 해 주세요.")
         case .failure(.refused(let word)): return Self.failed("토큰을 받지 못했어요 (\(word)).")
         case .failure(.unreadable): return Self.failed("서비스의 토큰 답을 읽지 못했어요.")
@@ -142,11 +142,13 @@ extension ArisMCPOAuth {
 
     // MARK: - Discovery
 
-    private func get(_ address: String, accept: String = "application/json") -> ArisMCPWebReply? {
+    /// Every request of the sign-in goes out pinned: the MCP server's own host may be private, any other must resolve to
+    /// public addresses only and is connected to at one of them (ArisMCPLiveFetch, fix134 part 2).
+    private func get(_ address: String, accept: String = "application/json", server: String) -> ArisMCPWebReply? {
         guard let url = URL(string: address) else { return nil }
         var request = URLRequest(url: url)
         request.setValue(accept, forHTTPHeaderField: "Accept")
-        return try? web.fetch(request, maxBytes: Self.maxMetadata).get()
+        return try? web.fetch(request, maxBytes: Self.maxMetadata, ownHost: ArisMCPOAuthCore.ownHost(server)).get()
     }
 
     /// The server's 401 challenge, from an unauthenticated initialize (the spec's first step).
@@ -160,7 +162,7 @@ extension ArisMCPOAuth {
                                     "params": ["protocolVersion": ArisMCPClient.protocolVersion, "capabilities": [String: Any](),
                                                "clientInfo": ["name": "Aris", "version": "1.0"]]]
         request.httpBody = try? JSONSerialization.data(withJSONObject: hello)
-        guard let reply = try? web.fetch(request, maxBytes: 64 * 1_024).get(), reply.status == 401 else { return nil }
+        guard let reply = try? web.fetch(request, maxBytes: 64 * 1_024, ownHost: ArisMCPOAuthCore.ownHost(server)).get(), reply.status == 401 else { return nil }
         return ArisMCPOAuthCore.bearerChallenge(reply.headers["www-authenticate"])
     }
 
@@ -174,7 +176,7 @@ extension ArisMCPOAuth {
         }
         var resource: ArisMCPOAuthCore.ResourceMetadata?
         for candidate in candidates {
-            guard let reply = get(candidate), reply.status == 200, let found = ArisMCPOAuthCore.resourceMetadata(reply.body) else { continue }
+            guard let reply = get(candidate, server: server), reply.status == 200, let found = ArisMCPOAuthCore.resourceMetadata(reply.body) else { continue }
             guard ArisMCPOAuthCore.resourceMatches(found.resource, server: server) else {
                 return .failure(Self.failed("이 서비스의 로그인 정보가 다른 주소의 것이라서 멈췄어요."))
             }
@@ -214,7 +216,7 @@ extension ArisMCPOAuth {
 
     private func metadata(issuer: String, server: String) -> Step<ArisMCPOAuthCore.ServerMetadata> {
         for candidate in ArisMCPOAuthCore.serverMetadataCandidates(issuer: issuer) {
-            guard let reply = get(candidate), reply.status == 200 else { continue }
+            guard let reply = get(candidate, server: server), reply.status == 200 else { continue }
             switch ArisMCPOAuthCore.serverMetadata(reply.body, issuer: issuer) {
             case .success(let found):
                 let endpoints = [found.authorizationEndpoint, found.tokenEndpoint, found.registrationEndpoint, found.revocationEndpoint].compactMap { $0 }
@@ -230,7 +232,7 @@ extension ArisMCPOAuth {
     }
 
     /// Dynamic client registration (RFC 7591) for this redirect.
-    private func register(_ metadata: ArisMCPOAuthCore.ServerMetadata, redirect: String) -> Step<ArisMCPOAuthCore.Client> {
+    private func register(_ metadata: ArisMCPOAuthCore.ServerMetadata, redirect: String, server: String) -> Step<ArisMCPOAuthCore.Client> {
         let needsClient = ArisMCPAuthStatus(.needsClientID, Self.needsClientLine, redirectURI: ArisMCPOAuthCore.redirectURI(port: ArisMCPOAuthCore.userClientPort))
         guard let endpoint = metadata.registrationEndpoint, ArisMCPOAuthCore.isSecureEndpoint(endpoint), let url = URL(string: endpoint) else {
             return .failure(needsClient)
@@ -240,7 +242,9 @@ extension ArisMCPOAuth {
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.httpBody = ArisMCPOAuthCore.registrationBody(redirect: redirect)
-        guard let reply = try? web.fetch(request, maxBytes: Self.maxMetadata).get() else { return .failure(Self.failed("서비스에 연결하지 못했어요.")) }
+        guard let reply = try? web.fetch(request, maxBytes: Self.maxMetadata, ownHost: ArisMCPOAuthCore.ownHost(server)).get() else {
+            return .failure(Self.failed("서비스에 연결하지 못했어요."))
+        }
         guard (200..<300).contains(reply.status), let client = ArisMCPOAuthCore.registeredClient(reply.body, supported: metadata.authMethods) else {
             return .failure(needsClient)
         }
@@ -261,7 +265,7 @@ extension ArisMCPOAuth {
             for case let (token?, hint) in tokens {
                 var fields = [("token", token), ("token_type_hint", hint)]
                 if let request = tokenRequest(&fields, client: record.client, endpoint: endpoint, timeout: Self.revokeTimeout) {
-                    _ = web.fetch(request, maxBytes: 16 * 1_024)
+                    _ = web.fetch(request, maxBytes: 16 * 1_024, ownHost: ArisMCPOAuthCore.ownHost(record.resource))
                 }
             }
         }

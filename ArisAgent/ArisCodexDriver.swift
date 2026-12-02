@@ -783,8 +783,8 @@ final class ArisCodexDriver: ArisBrainDriver {
             let command = (params["command"] as? String).map(ArisCommandPolicy.unwrap) ?? ""
             if let item = params["itemId"] as? String { askedItems.insert(item) }
             // A secret read is asked on a card as always, but never in a process that can search the web (finding 2). Only
-            // a certain one: the card shows the whole command, and a possible one (any word with a space) would decline
-            // half of what Codex asks.
+            // a certain one: the card shows the whole command, and a possible one (a line Aris can't read, inline code)
+            // would decline much of what Codex asks.
             let folder = params["cwd"] as? String
             if ArisRiskPolicy.secretRead(params["command"] as? String ?? "", tools: tools, home: home, cwd: folder) == .secret
                 || ArisRiskPolicy.secretRead(command, tools: tools, home: home, cwd: folder) == .secret {
@@ -945,7 +945,7 @@ final class ArisCodexDriver: ArisBrainDriver {
         }
         // After outside text a remembered yes is never used and none is kept (the owner's ruling: never act on outside content
         // without asking).
-        let anyKey = identified && ArisRiskPolicy.isRepeatable(action, tools: tools) ? Self.rememberKey(action, cwd: cwd, changes: changes) : nil
+        let anyKey = identified && ArisRiskPolicy.isRepeatable(action, tools: tools, home: home) ? Self.rememberKey(action, cwd: cwd, changes: changes) : nil
         // Hands-free: no remembered yes is used or kept (ArisHandsFree).
         // Nor for a settings file's edit: each one is the user's own yes to exactly what the card showed.
         let key = blocked || handsFree || settingsAsks || settingsEdit ? nil : anyKey

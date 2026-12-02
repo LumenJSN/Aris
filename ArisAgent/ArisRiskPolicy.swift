@@ -218,6 +218,14 @@ enum ArisRiskPolicy {
     }
 
     private static func shell(_ command: String, tools: String, home: String, critical: Bool, request: String = "") -> ArisRisk {
+        let risk = shellRating(command, tools: tools, home: home, critical: critical, request: request)
+        // A certain secret read (a key file, an environment dump, a keychain read: ArisRiskPolicy+SecretDumps) never runs
+        // without the user's card, whatever else the line is (fix134, part 2). A never stays a never.
+        guard risk == .auto || risk == .countdown, asksEveryTime(command, tools: tools, home: home) else { return risk }
+        return .confirm
+    }
+
+    private static func shellRating(_ command: String, tools: String, home: String, critical: Bool, request: String) -> ArisRisk {
         // The never-list first, desktop lines included (C1). A desktop heredoc's body is text to type, which the shell never
         // runs (ArisDesktopShell reads it word for word): only its first line is the command.
         // Read without the text a note, message or to-do carries when the line is plain aris-tools calls (audit gate-7).
@@ -943,10 +951,13 @@ enum ArisRiskPolicy {
 
     /// Whether a yes to this action may stand for the same action again soon. Never for what leaves the Mac or
     /// can't be undone (a message, mail, the trash, a site, an outside tool): a retry would do it twice.
-    static func isRepeatable(_ action: ArisAction, tools: String) -> Bool {
+    static func isRepeatable(_ action: ArisAction, tools: String, home: String = NSHomeDirectory()) -> Bool {
         switch action {
         // A retried click or typed text would land twice.
         case .shell(let command) where isDesktop(command, tools: tools):
+            return false
+        // A secret read (an environment dump, a keychain read) is the user's own yes each time (fix134, part 2).
+        case .shell(let command) where asksEveryTime(command, tools: tools, home: home):
             return false
         case .shell(let command):
             let pieces = ArisCommandPolicy.segments(command) ?? [command]

@@ -3,7 +3,8 @@
 //  Aris
 //
 //  Sends Aris's questions to aris-agent, the login agent that runs claude, codex or agy
-//  (installed by install-aris-agent.sh). Loopback only, with the hook token.
+//  (installed by install-aris-agent.sh). Loopback only, through ArisAgentWire: on each connection the helper proves it
+//  holds the hook token before anything is sent, and the token itself never goes (fix134, part 2).
 //
 
 import AppKit
@@ -55,16 +56,15 @@ enum ArisAgentClient {
 
     /// The to-do list after `op` (list, add, toggle, remove, hide, finish); nil when the agent didn't answer.
     static func todos(_ op: String, text: String? = nil, id: String? = nil) async -> Todos? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: todosURL, timeoutInterval: 25)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var body: [String: Any] = ["op": op]
         if let text { body["text"] = text }
         if let id { body["id"] = id }
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         struct Reply: Decodable { let todos: [ArisTodo]; let due: [ArisDue]; let finished: String? }
         let decoder = JSONDecoder()
@@ -77,13 +77,12 @@ enum ArisAgentClient {
 
     /// The morning brief's facts (weather, Canvas due, unread announcements); nil when the agent couldn't get them.
     static func brief() async -> [String: Any]? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: briefURL, timeoutInterval: 25)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified([:]))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }
@@ -93,13 +92,12 @@ enum ArisAgentClient {
     /// Every AI's plan limits (aris-agent reads them the way CodexBar does); nil when it can't be asked or doesn't
     /// answer within ArisUsagePatience.ask (the agent itself answers within ArisUsagePatience.report).
     static func usage() async -> ArisUsageReport? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         var request = URLRequest(url: usageURL, timeoutInterval: ArisUsagePatience.ask)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = Data("{}".utf8)
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return ArisUsageReport.decode(data)
     }
@@ -129,19 +127,18 @@ enum ArisAgentClient {
     /// (ArisUserApp; nil: the helper goes by the window order).
     /// `words`: the turn's words (what "이거", "여기", "이 사람" aim at); `regions`: what was circled in it (global points).
     static func look(front: Int32? = nil, words: String? = nil, regions: [CGRect] = []) async -> Look? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        guard ClaudeHookToken.load() != nil else { return nil }
         // The app captures before the helper does, so macOS's question about the screen names Aris.
         await ArisAppCaptureFirst.ensure()
         var request = URLRequest(url: lookURL, timeoutInterval: lookTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var focus: [String: Any] = [:]
         if let words { focus["words"] = String(words.prefix(4_000)) }
         if !regions.isEmpty { focus["regions"] = regions.prefix(8).map { [$0.minX, $0.minY, $0.width, $0.height].map(Double.init) } }
         let payload = identified(front.map { ["front": Int($0)] } ?? [:]).merging(focus) { own, _ in own }
         request.httpBody = try? JSONSerialization.data(withJSONObject: payload)
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200,
               let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let context = body["context"] as? String else { return nil }
@@ -153,14 +150,13 @@ enum ArisAgentClient {
 
     /// A request to aris-agent that answers {} or {"error": "..."}: nil when it worked, else what went wrong.
     private static func post(_ url: URL, _ body: [String: Any], timeout: TimeInterval) async -> String? {
-        guard let token = ClaudeHookToken.load() else { return Self.notSetUp }
+        guard ClaudeHookToken.load() != nil else { return Self.notSetUp }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
         do {
-            let (data, response) = try await ArisNoStore.session.data(for: request)
+            let (data, response) = try await ArisAgentWire.session.data(for: request)
             if (response as? HTTPURLResponse)?.statusCode == 200 { return nil }
             let body = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
             return body?["error"] as? String ?? Self.refused
@@ -191,14 +187,13 @@ enum ArisAgentClient {
     /// moment with a clear line. Anything else, a slow answer past `timeout` included, lets the turn go ahead and
     /// meet the stream's own limits.
     static func reachable(timeout: TimeInterval = 1.5) async -> Bool {
-        guard let token = ClaudeHookToken.load() else { return false }
+        guard ClaudeHookToken.load() != nil else { return false }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:23351/health")!, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = healthBody
         do {
-            _ = try await ArisNoStore.session.data(for: request)
+            _ = try await ArisAgentWire.session.data(for: request)
             return true
         } catch let error as URLError {
             return !Self.refusedCodes.contains(error.code)
@@ -219,14 +214,13 @@ enum ArisAgentClient {
 
     /// Who answers on the helper's port now: nothing, or a process (which one, when its /health says so).
     static func helperSeen(timeout: TimeInterval = 1.5) async -> ArisHelperSeen {
-        guard let token = ClaudeHookToken.load() else { return .refused }
+        guard ClaudeHookToken.load() != nil else { return .refused }
         var request = URLRequest(url: URL(string: "http://127.0.0.1:23351/health")!, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = healthBody
         do {
-            let (data, _) = try await ArisNoStore.session.data(for: request)
+            let (data, _) = try await ArisAgentWire.session.data(for: request)
             // Whether the helper runs Core 2: a turn then takes the World along (ArisWorldOutbox).
             ArisWorldOutbox.noteHealth(data)
             return .answered(ArisHelperIdentity(json: data))
@@ -249,47 +243,44 @@ enum ArisAgentClient {
 
     /// One turn's numbers (ArisTurnStats), for turns.jsonl. Fire and forget.
     static func log(_ turn: [String: Any]) {
-        guard let token = ClaudeHookToken.load() else { return }
+        guard ClaudeHookToken.load() != nil else { return }
         var request = URLRequest(url: logURL, timeoutInterval: 3)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["turn": turn])
-        ArisNoStore.session.dataTask(with: request).resume()
+        ArisAgentWire.session.dataTask(with: request).resume()
     }
 
     /// Opens a saved task result again (the agent opens only files in its result folders).
     static func open(_ path: String) async -> Bool {
-        guard let token = ClaudeHookToken.load() else { return false }
+        guard ClaudeHookToken.load() != nil else { return false }
         var request = URLRequest(url: openURL, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: ["path": path])
-        let response = try? await ArisNoStore.session.data(for: request).1
+        let response = try? await ArisAgentWire.session.data(for: request).1
         return (response as? HTTPURLResponse)?.statusCode == 200
     }
 
     /// The user started talking: have the agent start `brain` now, so it's ready when the question comes.
     static func warm(_ brain: ArisBrain) {
-        guard let token = ClaudeHookToken.load() else { return }
+        guard ClaudeHookToken.load() != nil else { return }
         var request = URLRequest(url: warmURL, timeoutInterval: 3)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         // Who asks (pid, start time): the helper takes the models of the app itself only.
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(["brain": brain.rawValue,
                                                                                   ArisBrainFallbackSetting.field: ArisBrainFallbackSetting.isOn(),
                                                                                   ArisSwitchSet.field: switches,
                                                                                   "models": ArisModelChoiceStore.shared.payload(fresh: false, conversationTurn: false)]))
-        ArisNoStore.session.dataTask(with: request).resume()
+        ArisAgentWire.session.dataTask(with: request).resume()
     }
     /// A little longer than the agent's own limits, so its error message arrives first.
     private static let timeout: TimeInterval = 130
     /// A background job's stream: it may go quiet for a day while a question is parked (the agent sends a blank
     /// line every few minutes), so it may be quiet 26 h and last 48 h (a day parked plus the work around it).
     static let taskSession: URLSession = {
-        let configuration = ArisNoStore.configuration()
+        let configuration = ArisAgentWire.configuration()
         configuration.timeoutIntervalForRequest = ArisParkedCard.streamTimeout
         configuration.timeoutIntervalForResource = ArisParkedCard.streamLifetime
         return URLSession(configuration: configuration)
@@ -354,11 +345,10 @@ enum ArisAgentClient {
     @discardableResult
     /// `unanswered`: the card closed at its limit with no answer from the user (the agent tells that from their no).
     static func confirm(_ id: String, allow: Bool, shown: ArisConfirmation? = nil, unanswered: Bool = false) async -> ArisConfirmResult {
-        guard let token = ClaudeHookToken.load() else { return .gone }
+        guard ClaudeHookToken.load() != nil else { return .gone }
         var request = URLRequest(url: confirmURL, timeoutInterval: 5)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         // This app's pid and start time: every card is answered only by the app itself (ArisPeer).
         var body: [String: Any] = ["id": id, "allow": allow, "pid": Int(ProcessInfo.processInfo.processIdentifier)]
         if !allow, unanswered { body["unanswered"] = true }
@@ -375,7 +365,7 @@ enum ArisAgentClient {
         // jv-recipient: who the card's recipient check settled on, and how (the agent takes a pick only when it fits).
         if let recipient = ArisRecipientLedger.take(id), allow { body["recipient"] = recipient.json }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let response = try? await ArisNoStore.session.data(for: request).1
+        let response = try? await ArisAgentWire.session.data(for: request).1
         return ArisConfirmResult.from(status: (response as? HTTPURLResponse)?.statusCode)
     }
 
@@ -384,7 +374,7 @@ enum ArisAgentClient {
                                screen: String?, fresh: Bool, provenance: ArisProvenance, userRequest: String?,
                                images: ArisOutgoingImages? = nil, focus: ArisReferenceFocus? = nil, teammate: String? = nil,
                                helper: String? = nil, progress: (ArisAgentReply) -> Void) async -> ArisAgentReply {
-        guard let token = ClaudeHookToken.load() else { return .failure(notSetUp) }
+        guard ClaudeHookToken.load() != nil else { return .failure(notSetUp) }
         // The helper as it is just before the question: asked again if the stream ends with no last line, to tell a
         // helper that went away from an AI that did not answer (ArisHelperGone).
         let helperBefore = await helperSeen()
@@ -392,7 +382,6 @@ enum ArisAgentClient {
         var request = URLRequest(url: url, timeoutInterval: task == nil ? timeout : ArisParkedCard.streamTimeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         var body: [String: Any] = ["text": text, "context": context, "tier": tier.rawValue, "brain": brain.rawValue,
                                    "task": task != nil, "title": task ?? "", "browser": browser, "fresh": fresh]
         if let screen { body["screen"] = screen }
@@ -442,7 +431,7 @@ enum ArisAgentClient {
         // Whether the stream delivered anything before failing: a drop mid-way means the job ran and is gone.
         var started = false
         do {
-            let (bytes, response) = try await (task == nil ? ArisNoStore.session : taskSession).bytes(for: request)
+            let (bytes, response) = try await (task == nil ? ArisAgentWire.session : taskSession).bytes(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode
             guard status == 200 else { return .failure(status == 413 ? ArisAgentCopy.tooLong() : refused) }
             for try await line in bytes.lines {

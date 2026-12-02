@@ -298,13 +298,12 @@ extension ArisAgentClient {
     /// An answer card's values from aris-agent's app-only POST /<path> (aris-tools … --json); nil when they couldn't
     /// be read. Only a JSON object comes back; the card's parse reads it as outside data.
     static func cardValues(path: String, body: [String: String], timeout: TimeInterval = 20) async -> [String: Any]? {
-        guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/" + path) else { return nil }
+        guard ClaudeHookToken.load() != nil, let url = URL(string: "http://127.0.0.1:23351/" + path) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue(token, forHTTPHeaderField: ClaudeHookToken.header)
         request.httpBody = try? JSONSerialization.data(withJSONObject: identified(body))
-        guard let (data, response) = try? await ArisNoStore.session.data(for: request),
+        guard let (data, response) = try? await ArisAgentWire.session.data(for: request),
               (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
         return try? JSONSerialization.jsonObject(with: data) as? [String: Any]
     }

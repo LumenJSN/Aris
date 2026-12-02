@@ -33,7 +33,7 @@ agent_sources=("$SRC"/ArisAgent/*.swift "$SRC"/ArisAgent/Apps/*.swift "$SRC"/Sha
   "$SRC"/ArisAgent/Trust/*.swift "$SRC"/ArisAgent/Record/*.swift "$SRC"/Shared/Core/Trust/*.swift "$SRC"/ArisAgent/Mind/*.swift "$SRC"/Shared/Core/Mind/*.swift "$SRC"/Shared/Core/World/*.swift "$SRC/Shared/Core/ArisTurnID.swift" "$SRC/Shared/ArisNoStore.swift" "$SRC"/Shared/Core/Hands/*.swift "$SRC/ArisTools/ArisCapabilityLocal.swift" \
   "$SRC"/ArisAgent/Teach/*.swift "$SRC"/Shared/Core/Teach/*.swift \
   "$SRC"/Shared/Core/Permissions/*.swift "$SRC/Shared/ArisAutomationAccess.swift" \
-  "$SRC/Aris/private/Claude/HTTPRequestParser.swift" "$SRC/Aris/private/Claude/ClaudeHookToken.swift" "$SRC/Shared/ArisXPCTrust.swift" \
+  "$SRC/Aris/private/Claude/HTTPRequestParser.swift" "$SRC/Aris/private/Claude/ClaudeHookToken.swift" "$SRC/Aris/private/Claude/ArisAgentHandshake.swift" "$SRC/Shared/ArisXPCTrust.swift" \
   "$SRC/Aris/private/Aris/ArisBrain.swift" "$SRC/Aris/private/Aris/ArisThinking.swift" "$SRC/Aris/private/Aris/ArisModelChoice.swift" "$SRC/Aris/private/Aris/ArisModelList.swift" "$SRC/Aris/private/Aris/ArisAgentReply.swift" "$SRC/Aris/private/Aris/ArisFix.swift" "$SRC/Aris/private/Aris/ArisActionGrant.swift" \
   "$SRC/Aris/private/Aris/ArisNumbers.swift" "$SRC/ArisTools/ArisWindowGrid.swift" "$SRC/ArisTools/ArisProtectedPlaces.swift" "$SRC/ArisTools/ArisUndoArguments.swift" "$SRC/Aris/private/Aris/ArisTodos.swift" \
   "$SRC/Aris/private/Aris/ArisUsage.swift" \

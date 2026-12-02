@@ -13,7 +13,27 @@ private final class MAFakeWeb: ArisMCPWebFetching {
     var route: (URLRequest) -> ArisMCPWebReply?
     init(route: @escaping (URLRequest) -> ArisMCPWebReply? = { _ in nil }) { self.route = route }
 
-    func fetch(_ request: URLRequest, maxBytes: Int) -> Result<ArisMCPWebReply, ArisMCPWhy> {
+    /// fix134 part 2: with `pins` on, every request goes through the live fetcher's pinning (ArisMCPLiveFetch) with a
+    /// connection that is a fake: each exchange (the address it would connect to, the name, the bytes) is kept, and the
+    /// bytes are read back into a request for `route`.
+    var pins = false
+    private(set) var exchanges: [ArisMCPPinnedExchange] = []
+    private lazy var live = ArisMCPLiveFetch { [unowned self] exchange in self.answer(exchange) }
+
+    func fetch(_ request: URLRequest, maxBytes: Int, ownHost: String?) -> Result<ArisMCPWebReply, ArisMCPWhy> {
+        pins ? live.fetch(request, maxBytes: maxBytes, ownHost: ownHost) : direct(request, maxBytes: maxBytes)
+    }
+
+    private func answer(_ exchange: ArisMCPPinnedExchange) -> ArisMCPPinnedOutcome {
+        lock.withLock { exchanges.append(exchange) }
+        guard let request = maRequest(exchange) else { return .failed("unreadable request") }
+        switch direct(request, maxBytes: exchange.maxBytes) {
+        case .success(let reply): return .reply(reply)
+        case .failure(let why): return .failed(why.text)
+        }
+    }
+
+    private func direct(_ request: URLRequest, maxBytes: Int) -> Result<ArisMCPWebReply, ArisMCPWhy> {
         let body = request.httpBody.map { String(decoding: $0, as: UTF8.self) } ?? ""
         lock.withLock { seen.append(Seen(method: request.httpMethod ?? "GET", url: request.url?.absoluteString ?? "", headers: request.allHTTPHeaderFields ?? [:], body: body)) }
         guard let reply = route(request) else { return .success(ArisMCPWebReply(status: 404, headers: [:], body: Data())) }
@@ -23,6 +43,28 @@ private final class MAFakeWeb: ArisMCPWebFetching {
 
     func count(_ url: String) -> Int { lock.withLock { seen.filter { $0.url == url }.count } }
     func requests(_ url: String) -> [Seen] { lock.withLock { seen.filter { $0.url == url } } }
+}
+
+/// A pinned exchange's bytes read back into the request it was (method, the Host header's name and the target, headers,
+/// body), as a server would see it.
+func maRequest(_ exchange: ArisMCPPinnedExchange) -> URLRequest? {
+    guard let end = exchange.request.range(of: Data("\r\n\r\n".utf8)),
+          let head = String(data: exchange.request[..<end.lowerBound], encoding: .utf8) else { return nil }
+    let lines = head.components(separatedBy: "\r\n")
+    let first = lines[0].split(separator: " ")
+    guard first.count == 3, first[2] == "HTTP/1.1" else { return nil }
+    var headers: [String: String] = [:]
+    for line in lines.dropFirst() {
+        let parts = line.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+        if parts.count == 2 { headers[parts[0]] = parts[1] }
+    }
+    guard let host = headers["Host"], let url = URL(string: (exchange.tls ? "https://" : "http://") + host + first[1]) else { return nil }
+    var request = URLRequest(url: url)
+    request.httpMethod = String(first[0])
+    for (name, value) in headers where name != "Host" { request.setValue(value, forHTTPHeaderField: name) }
+    let body = exchange.request[end.upperBound...]
+    if !body.isEmpty { request.httpBody = Data(body) }
+    return request
 }
 
 private func maJSON(_ object: Any, status: Int = 200, headers: [String: String] = [:]) -> ArisMCPWebReply {
@@ -139,6 +181,7 @@ func runMCPAuthTests() {
     maTransportRetryTests()
     maSignOutTests()
     maIconTests()
+    maRebindTests()
     maObsidianTests()
 }
 
@@ -530,6 +573,86 @@ private func maSignOutTests() {
 }
 
 // MARK: - Icons
+
+/// fix134 part 2: DNS rebinding. The token endpoint's name answers public when discovery checks it and private when the
+/// code is traded: the trade is refused before anything is sent (the name is resolved once per request and the
+/// connection made to that exact address). With a name that stays public, every request of the sign-in goes to the
+/// address its own lookup gave, the name kept for Host (and TLS).
+private func maRebindTests() {
+    let previous = ArisMCPOAuthCore.resolve
+    defer { ArisMCPOAuthCore.resolve = previous }
+    let tokenHost = "token.example.test", tokenURL = "https://token.example.test/token"
+    func server() -> MAFakeWeb {
+        let base = maAuthServer()
+        let web = MAFakeWeb { request in
+            let url = request.url!.absoluteString
+            if url == maIssuer + "/.well-known/oauth-authorization-server" {
+                return maJSON(["issuer": maIssuer, "authorization_endpoint": maIssuer + "/authorize", "token_endpoint": tokenURL,
+                               "registration_endpoint": maIssuer + "/register", "code_challenge_methods_supported": ["S256"]])
+            }
+            if url == tokenURL {
+                return maJSON(["access_token": "at_PINNED_123456", "token_type": "Bearer", "expires_in": 3600, "refresh_token": "rt_PINNED_123456"])
+            }
+            return base.route(request)
+        }
+        web.pins = true
+        return web
+    }
+    let lock = NSLock()
+    nonisolated(unsafe) var lookups: [String: Int] = [:]
+    // The rebinding name: public at its first lookup, this Mac at every later one.
+    ArisMCPOAuthCore.resolve = { host in
+        let count = lock.withLock { () -> Int in lookups[host, default: 0] += 1; return lookups[host]! }
+        return host == tokenHost && count > 1 ? ["127.0.0.1"] : ["93.184.215.14"]
+    }
+    let browser = MABrowser()
+    let web = server()
+    if let (hub, vault, folder, id) = maHub(web, open: browser.open) {
+        let status = maSignIn(hub, id)
+        let toToken = web.exchanges.filter { $0.host == tokenHost }
+        check(status.state == .error && (status.message ?? "").contains("unreachable") && toToken.isEmpty && web.count(tokenURL) == 0
+              && vault.all[id] == nil && lock.withLock({ lookups[tokenHost] }) == 2,
+              "mcp rebind: a token endpoint public at discovery and private at the trade is refused; the code never leaves (\(status))")
+        check(!web.exchanges.isEmpty && web.exchanges.allSatisfy { $0.address == "93.184.215.14" && $0.tls && $0.port == 443 },
+              "mcp rebind: every other request of the sign-in went to the address its own lookup gave, over TLS")
+        try? FileManager.default.removeItem(at: folder)
+    } else {
+        check(false, "mcp rebind: the remote server is added")
+    }
+    // The same sign-in when the name stays public: signed in, the trade pinned to its address, the name kept for Host.
+    lookups = [:]
+    ArisMCPOAuthCore.resolve = { host in
+        lock.withLock { lookups[host, default: 0] += 1 }
+        return ["93.184.215.14"]
+    }
+    let steady = server()
+    if let (hub, _, folder, id) = maHub(steady, open: MABrowser().open) {
+        let status = maSignIn(hub, id)
+        let trade = steady.exchanges.first { $0.host == tokenHost }
+        let head = trade.map { String(decoding: $0.request.prefix(400), as: UTF8.self) } ?? ""
+        check(status.state == .signedIn && trade?.address == "93.184.215.14" && head.hasPrefix("POST /token HTTP/1.1\r\nHost: token.example.test\r\n")
+              && head.contains("Connection: close") && String(decoding: trade?.request ?? Data(), as: UTF8.self).contains("code=CODE_abc"),
+              "mcp rebind: a steady name signs in; the code goes to the checked address with the name as Host (\(status))")
+        // Each request looked the name up itself (none reused a lookup of discovery's).
+        check(lock.withLock({ lookups[tokenHost] }) == 2, "mcp rebind: the token endpoint's name was looked up once at discovery and once for the trade")
+        try? FileManager.default.removeItem(at: folder)
+    } else {
+        check(false, "mcp rebind: the remote server is added (steady)")
+    }
+    // A refresh to a stored token endpoint that now resolves into the LAN: refused, nothing sent, the record kept.
+    let refreshWeb = server()
+    guard let (hub, _, folder, id) = maHub(refreshWeb, open: { _ in false }), let entry = hub.servers().first(where: { $0.id == id }) else {
+        return check(false, "mcp rebind: set up the refresh")
+    }
+    defer { try? FileManager.default.removeItem(at: folder) }
+    var record = maRecord(resource: maServer, access: "at_OLD_123456", refresh: "rt_OLD_123456")
+    record.tokenEndpoint = tokenURL
+    _ = hub.oauth.store.save(record, for: id)
+    ArisMCPOAuthCore.resolve = { host in host == tokenHost ? ["192.168.1.10"] : ["93.184.215.14"] }
+    check(hub.oauth.refresh(entry, rejected: "at_OLD_123456") == nil && refreshWeb.exchanges.isEmpty && refreshWeb.count(tokenURL) == 0
+          && (try? hub.oauth.store.record(id).get())??.refreshToken == "rt_OLD_123456",
+          "mcp rebind: a refresh whose token endpoint now points into the LAN is refused before the refresh token is sent, and kept")
+}
 
 private func maIconTests() {
     let png: Data = {

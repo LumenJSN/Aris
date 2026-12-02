@@ -63,12 +63,13 @@ enum HTTPRequestParser {
     private static let terminator = Data("\r\n\r\n".utf8)
 
     /// The body limit for aris-agent's listener: 24 MiB for `POST /ask` whose head carries the agent's token (`token`;
-    /// none: never), 1 MiB for everything else, so a caller without the token can't make the agent buffer 24 MiB.
-    static func agentLimit(token: String?) -> (String, String, [String: String]) -> Int {
+    /// none: never) or is `proven` (the app's proof for its connection's handshake: ArisAgentHello.limit), 1 MiB for
+    /// everything else, so a caller without the token can't make the agent buffer 24 MiB.
+    static func agentLimit(token: String?, proven: @escaping ([String: String]) -> Bool = { _ in false }) -> (String, String, [String: String]) -> Int {
         { method, path, headers in
-            guard method == "POST", path == "/ask", let token,
-                  HTTPRequest(method: method, path: path, body: Data(), headers: headers).hasToken(token) else { return maxBytes }
-            return askBytes
+            guard method == "POST", path == "/ask", let token else { return maxBytes }
+            let carries = HTTPRequest(method: method, path: path, body: Data(), headers: headers).hasToken(token) || proven(headers)
+            return carries ? askBytes : maxBytes
         }
     }
 
