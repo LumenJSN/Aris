@@ -214,8 +214,29 @@ enum ArisDesktopGate {
             // screen or outside text, on a hands-free turn or in a job, the user's card every time, never an earlier yes for
             // the app, as the shell gate asked for them (fourteenth VM run, R1b: they now come here, to one card).
             if request.verb == .press, context.careful, erasesOnly(request.keys) { return .ask(remember: false) }
+            // An earlier yes for the app never covers a step that sends, deletes, pays or quits, a button that says nothing
+            // of itself, Return outside a document's text, a modified delete or ⌘Q: each is its own card, never kept
+            // (security review 2026-12-01, finding 10: a page in the app could have it send or delete with no card).
+            if remembered, outwardOrDestructive(request, target: target, element: element) { return .ask(remember: false) }
             if remembered, !context.handsFree { return .run }
             return .ask(remember: target.memoryKey != nil && context.taintForApp == .none && !context.handsFree)
+        }
+    }
+
+    /// A step an earlier yes for the app never covers: a control, menu path, button, field or target whose name says it
+    /// sends, deletes, pays, replaces or quits (ArisDesktopBatch.riskyWords, mentionsSend, mentionsQuit); a click on a
+    /// button with no name at all (what it does can't be told); Return or Enter anywhere but a document app's text
+    /// (where it is a new line), a delete with a modifier (⌘⌫ moves to the Trash) and ⌘Q.
+    static func outwardOrDestructive(_ request: ArisDesktopRequest, target: ArisDesktopTarget, element: ArisDesktopElement?) -> Bool {
+        let named = [element?.label, element?.identifier, request.target, request.button, request.path, request.name, request.select, request.field].compactMap { $0 }
+        if named.contains(where: { ArisDesktopBatch.riskyWords($0) || mentionsSend($0) || mentionsQuit($0) }) { return true }
+        if request.verb == .click, let element, element.role.lowercased().contains("button") || element.axRole == "AXButton",
+           [element.label, element.identifier ?? ""].allSatisfy({ $0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) { return true }
+        guard request.verb == .press else { return false }
+        let document = target.bundle.map(ArisDesktopBatch.documentApps.contains) == true && target.known && !target.sending && !target.browser
+        return request.keys.contains { chord in
+            let keys = ArisDesktopBatch.normalized(chord)
+            return (keys.contains("delete") && keys.count > 1) || keys == ["cmd", "q"] || (isSendChord(chord) && !document)
         }
     }
 

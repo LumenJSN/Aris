@@ -13,6 +13,8 @@ import SwiftUI
 
 struct ArisFeatureScene: View {
     @Environment(\.arisSettingsStill) private var still
+    /// The window is on screen: the loop's clock stops while it is closed, minimised or covered (ArisSettingsClocks).
+    @Environment(\.arisSettingsShown) private var shown
     @Environment(\.arisWords) private var w
     let feature: ArisFeature
     /// One moment of the loop (0..<1) to show instead of playing it (the offscreen renders' frames).
@@ -27,7 +29,7 @@ struct ArisFeatureScene: View {
         } else if still || ArisSettingsMotion.reduced {
             frame(Self.stillMoment)
         } else {
-            TimelineView(.animation) { time in
+            TimelineView(.animation(paused: !shown)) { time in
                 frame(time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: ArisFeatureLook.loop) / ArisFeatureLook.loop)
             }
         }

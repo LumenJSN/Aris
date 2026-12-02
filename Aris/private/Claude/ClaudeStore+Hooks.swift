@@ -24,7 +24,7 @@ extension ClaudeStore {
             kind: event.approvalKind,
             alwaysRules: event.permissionSuggestions,
             toolInput: event.toolInput as NSDictionary,
-            edit: event.edit
+            shown: ClaudeCardShown.make(tool: event.toolName ?? "Tool", input: event.toolInput, cwd: event.cwd)
         )
         let drop: (HookHold.End) -> Void = { [weak self] why in
             DispatchQueue.main.async { MainActor.assumeIsolated { self?.cancelApproval(approval.id, clientGone: why == .clientGone) } }

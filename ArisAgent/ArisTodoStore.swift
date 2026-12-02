@@ -45,13 +45,28 @@ enum ArisTodoStore {
         }
     }
 
+    /// Canvas's deadlines: looked at only while Canvas is set up, at most every 10 minutes (ArisCanvasSetup.look).
     private static func canvasDue(now: Date) -> [ArisDue] {
-        if let canvas, now.timeIntervalSince(canvas.at) < canvasEvery { return canvas.due }
+        let setUp = ArisCanvasSetup.current(folder: ArisAgentRunner.directory.deletingLastPathComponent())
+        switch ArisCanvasSetup.look(setUp: setUp, lastLook: canvas?.at, now: now, every: canvasEvery) {
+        case .none:
+            canvas = nil
+            return []
+        case .kept:
+            return canvas?.due ?? []
+        case .look:
+            break
+        }
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
         // Whole, never cut at the look's 4,000 characters (a long term's list is longer).
         guard let output = ArisLook.dataOutput(ArisAgentRunner.toolsPath, ["canvas", "--json"], ArisAgentRunner.environment(), timeout: 20),
-              let due = try? decoder.decode([ArisDue].self, from: Data(output.utf8)) else { return canvas?.due ?? [] }
+              let due = try? decoder.decode([ArisDue].self, from: Data(output.utf8)) else {
+            // A look that failed waits as long as one that worked; the last list stays meanwhile.
+            let kept = canvas?.due ?? []
+            canvas = (now, kept)
+            return kept
+        }
         canvas = (now, due)
         return due
     }

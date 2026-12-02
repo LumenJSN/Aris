@@ -68,6 +68,10 @@ enum ArisCapabilityLocal {
         }
         if let id = call.lesson {
             guard let lesson = store.lessons(expired: true).first(where: { $0.id == id }) else { return .failed("no lesson L\(id)") }
+            // One a tainted turn taught is shown only when it was asked for as that (security review 2026-12-01, finding 28).
+            guard !lesson.outside || call.tainted else {
+                return .failed("L\(id) was learned in a turn that read outside content. `recall --id L\(id) --tainted` shows it, and this turn then counts as having read outside text.")
+            }
             return .printed(ArisWorkRecall.detail(lesson))
         }
         if let id = call.episode {
@@ -80,8 +84,11 @@ enum ArisCapabilityLocal {
         }
         let all = store.episodes(tainted: call.tainted)
         let found = ArisWorkRecall.matching(all, query: call.query)
+        // A lesson a tainted turn taught, like such an episode: only with --tainted (finding 28).
+        let allLessons = ArisWorkRecall.matching(store.lessons(), query: call.query)
+        let lessons = call.tainted ? allLessons : allLessons.filter { !$0.outside }
         let hidden = call.tainted ? 0 : ArisWorkRecall.matching(store.episodes(tainted: true), query: call.query).filter { !$0.clean }.count
-        let lessons = ArisWorkRecall.matching(store.lessons(), query: call.query)
+            + allLessons.count - lessons.count
         return .printed(ArisWorkRecall.index(lessons: Array(lessons.prefix(call.limit)), episodes: Array(found.prefix(call.limit)), hiddenTainted: hidden))
     }
 

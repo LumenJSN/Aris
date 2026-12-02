@@ -336,8 +336,12 @@ final class ClaudeStore: ObservableObject {
         if let onDrop { drops = drops.merging([approval.id: onDrop]) { _, new in new } }
     }
 
-    func decide(_ id: UUID, _ decision: ClaudeDecision) {
+    /// Sends `decision` for the card `id`. An allow is taken only for a card that shows all of what it approves
+    /// (ClaudeApproval.canAllow); `shownWhole`: the request was shown whole on another card the owner said yes to (a
+    /// `fleet.answer` card, ArisFleetGrantApply).
+    func decide(_ id: UUID, _ decision: ClaudeDecision, shownWhole: Bool = false) {
         guard let resolve = resolvers[id] else { return }
+        if decision.allowsRequest, !shownWhole, let approval = approvals.first(where: { $0.id == id }), !approval.canAllow { return }
         if case .passthrough = decision, let approval = approvals.first(where: { $0.id == id }) { onHandOff?(approval) }
         resolvers = resolvers.filter { $0.key != id }
         drops = drops.filter { $0.key != id }
@@ -385,14 +389,20 @@ final class ClaudeStore: ObservableObject {
         return true
     }
 
-    /// Answers the oldest pending tool/plan approval (questions need a real choice); false if none.
+    /// Y or N: answers the card in front, the one the tab shows, and only when it is a tool or plan card (a question
+    /// needs a real choice, and a card queued behind it is never answered by a key it can't be seen to take). Y on a
+    /// tool card that can't show all of its request is taken and does nothing (it has no Allow). False: not used.
     @discardableResult
     func decideFirstTool(_ decision: ClaudeDecision) -> Bool {
-        guard let first = approvals.first(where: { if case .question = $0.kind { return false }; return true }) else { return false }
-        // Claude Code ignores hook answers to plan approval; only the terminal can approve a plan.
-        if case .plan = first.kind, case .allow = decision {
-            decide(first.id, .passthrough)
-        } else {
+        guard let first = approvals.first else { return false }
+        switch first.kind {
+        case .question:
+            return false
+        case .plan:
+            // Claude Code ignores hook answers to plan approval; only the terminal can approve a plan.
+            if case .allow = decision { decide(first.id, .passthrough) } else { decide(first.id, decision) }
+        case .tool:
+            if decision.allowsRequest, !first.canAllow { return true }
             decide(first.id, decision)
         }
         return true

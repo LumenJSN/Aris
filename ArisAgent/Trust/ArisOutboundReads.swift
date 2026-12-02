@@ -27,7 +27,7 @@ enum ArisOutboundReads {
         ["calendars"], ["selection"], ["clipboard"], ["tab"], ["finder"], ["shelf"], ["screen"], ["windows"], ["activity"],
         ["schedule", "list"], ["mcp", "list"], ["mcp", "wait"], ["skill", "list"], ["skill", "read"], ["session", "list"],
         ["devin", "sessions"], ["messages", "recent"], ["mail", "recent"], ["mail", "search"], ["notes", "recent"], ["notes", "search"],
-        ["files", "find"], ["files", "read"], ["obsidian", "search"], ["turn-gate"], ["sealed-gate"], ["--version"],
+        ["files", "find"], ["files", "read"], ["obsidian", "search"], ["obsidian", "list"], ["obsidian", "check"], ["turn-gate"], ["sealed-gate"], ["--version"],
     ]
 
     /// What the call sends off the Mac; nil when it is no outbound read. `tools`: aris-tools' path, for a shell line's

@@ -910,6 +910,22 @@ private func runAPIWireTests() {
           "api wire (chat): the key only in the provider's header, never in a line between helper and driver")
     chat.stop()
 
+    // Words before a call and after it (VM soak 2026-11-27, "…드릴게요.검색이 …"): the later round's first words are
+    // joined with a space after the sentence that ended; each round's own pieces go out as they came.
+    let rounds = FakeAPIServer([
+        FakeReply.sse([chatChunk(["role": "assistant", "content": "타이머를 "]), chatChunk(["content": "맞춰 드릴게요."]),
+                       chatChunk(["tool_calls": [["index": 0, "id": "call_j", "type": "function", "function": ["name": "timer", "arguments": "{\"minutes\":5}"]]]], finish: "tool_calls"),
+                       "[DONE]"]),
+        FakeReply.sse([chatChunk(["content": "5분 맞췄"]), chatChunk(["content": "어요."], finish: "stop"), "[DONE]"]),
+    ])
+    let joined = APIWire(driver: apiDriver("groq", base: rounds.base), output: "타이머 5분 시작")
+    joined.ask("5분 타이머 맞춰 줘")
+    check(joined.wait(), "api wire (rounds): the turn ends")
+    check(joined.deltas == ["타이머를 ", "맞춰 드릴게요.", " 5분 맞췄", "어요."] && joined.deltas.joined() == "타이머를 맞춰 드릴게요. 5분 맞췄어요."
+          && joined.answerText == "5분 맞췄어요.",
+          "api wire (rounds): a space joins the round after a call to the sentence before it, never inside a round (\(joined.deltas))")
+    rounds.stop()
+
     // Streaming into the notch: the first words come before the answer has finished.
     let slow = FakeAPIServer([FakeReply(chunks: [("data: \(chatChunk(["content": "첫 마디"]))\n\n", 0), ("data: \(chatChunk(["content": " 끝"], finish: "stop"))\n\n", 1.0)])])
     let early = APIWire(driver: apiDriver("openai", base: slow.base))

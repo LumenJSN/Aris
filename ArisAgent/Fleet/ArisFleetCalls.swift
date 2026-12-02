@@ -251,10 +251,11 @@ enum ArisFleetCalls {
             let line = english ? "That request can't be shown in full here, so answer it in \(name) itself." : "그 요청은 여기서 전부 보여 드릴 수 없어서, \(name) 쪽에서 직접 답해 주세요."
             return .failed("[Aris] Not allowed: the request can't be shown whole. Tell the user: \"\(line)\"")
         }
+        // All of it in the card's own text, however long (up to `longestShown`): a long card scrolls, and its yes counts only
+        // once its end has been on screen (ArisCardRead). It used to show the first 400 characters with the rest behind
+        // 전체 보기, which a yes didn't wait for (security review 2026-12-01, finding 16).
         let head = (english ? "Session: \(name)\nTool: \(pending.tool)\nIn short: \(what)\nThe request, whole:\n" : "세션: \(name)\n도구: \(pending.tool)\n요약: \(what)\n요청 전체:\n")
-        let long = shown.count > 400
-        var card = ArisMCPCard(title: english ? "Allow a Claude Code request" : "Claude Code 요청 허용",
-                               detail: head + (long ? String(shown.prefix(400)) + "…" : shown), full: long ? head + shown : nil, fields: [])
+        var card = ArisMCPCard(title: english ? "Allow a Claude Code request" : "Claude Code 요청 허용", detail: head + shown, full: nil, fields: [])
         card.fleetGrant = ArisFleetGrant(session: session.id, fingerprint: pending.fingerprint)
         switch ask(card, turn: turn) {
         case .no:

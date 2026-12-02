@@ -237,7 +237,7 @@ private struct ActivityPanel: View {
                 }
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array((edit.removed.map { ("-", $0) } + edit.added.map { ("+", $0) }).prefix(7).enumerated()), id: \.offset) { _, row in
-                        DiffRow(sign: row.0, text: row.1)
+                        ClaudeDiffRow(sign: row.0, text: row.1)
                     }
                 }
             }
@@ -261,28 +261,6 @@ private struct ActivityPanel: View {
         case .notification: return ArisUIWords.text("터미널에서 답을 기다려요", "Waiting for you in its terminal")
         default: return ArisUIWords.text("작업 중…", "Working…")
         }
-    }
-}
-
-private struct DiffRow: View {
-    let sign: String
-    let text: String
-
-    private var tint: Color { sign == "+" ? .green : .red }
-
-    var body: some View {
-        HStack(spacing: 6) {
-            Text(sign).foregroundStyle(tint)
-            Text(text.isEmpty ? " " : text)
-                .foregroundStyle(sign == "+" ? .white : .white.opacity(0.55))
-                .strikethrough(sign == "-", color: .red.opacity(0.5))
-                .lineLimit(1)
-            Spacer(minLength: 0)
-        }
-        .font(.system(size: 10.5, design: .monospaced))
-        .padding(.horizontal, 6)
-        .padding(.vertical, 1.5)
-        .background(tint.opacity(0.14))
     }
 }
 
@@ -312,70 +290,7 @@ private struct ApprovalCard: View {
         case .plan(let plan):
             PlanCard(plan: plan, onDecide: onDecide)
         case .tool:
-            toolCard
-        }
-    }
-
-    /// The tool, what it would do (scrolling when long) and the buttons, always in the notch (ClaudeCardFit).
-    private var toolCard: some View {
-        ClaudeCardFit(spacing: 8) {
-            HStack {
-                Text(approval.toolName)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                Text((approval.cwd as NSString).lastPathComponent)
-                    .font(.caption)
-                    .foregroundStyle(.gray)
-                Spacer()
-                if pending > 1 {
-                    Text("+\(pending - 1)").font(.caption).foregroundStyle(Color(ClaudeAccent.approval))
-                }
-            }
-        } content: {
-            toolDetail
-        } footer: {
-            toolButtons
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    @ViewBuilder
-    private var toolDetail: some View {
-        if let edit = approval.edit {
-            VStack(alignment: .leading, spacing: 0) {
-                Text(edit.file)
-                    .font(.system(size: 10.5, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.gray)
-                    .padding(.bottom, 3)
-                ForEach(Array((edit.removed.map { ("-", $0) } + edit.added.map { ("+", $0) }).prefix(10).enumerated()), id: \.offset) { _, row in
-                    DiffRow(sign: row.0, text: row.1)
-                }
-            }
-        } else if !approval.summary.isEmpty {
-            // All of what it would run (it was cut at eight lines); a long one scrolls with the card.
-            Text(approval.summary)
-                .font(.system(size: 11, design: .monospaced))
-                .foregroundStyle(.white.opacity(0.85))
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(8)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(Color.white.opacity(0.05)))
-        }
-    }
-
-    private var toolButtons: some View {
-        HStack(spacing: 8) {
-            Button { onDecide(.deny) } label: { KeyHintLabel(ArisUIWords.text("거부", "Deny"), key: "N") }
-                .buttonStyle(.notch(.secondary))
-            if approval.canAlwaysAllow, let rules = approval.alwaysRules {
-                Button(ArisUIWords.text("항상 허용", "Always allow")) { onDecide(.allowAlways(rules: rules)) }
-                    .buttonStyle(.notch(.secondary))
-            }
-            Button { onDecide(.allow) } label: { KeyHintLabel(ArisUIWords.text("허용", "Allow"), key: "Y") }
-                .buttonStyle(.notch(.primary))
-            Spacer(minLength: 0)
-            Button(ArisUIWords.text("터미널", "Terminal")) { onDecide(.passthrough) }
-                .buttonStyle(.notch(.quiet))
+            ClaudeToolCard(approval: approval, pending: pending, onDecide: onDecide)
         }
     }
 }

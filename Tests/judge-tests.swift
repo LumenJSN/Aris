@@ -268,9 +268,10 @@ private func runTurnGateJudgeTests() {
     nonisolated(unsafe) var judged: [ArisReadCall] = []
     let allow = { (call: ArisReadCall) -> ArisReadVerdict in judged.append(call); return .allow(note: "ok") }
     let block = { (call: ArisReadCall) -> ArisReadVerdict in judged.append(call); return .block(.privateData, note: "the judge's own words") }
-    check(hook("WebSearch", ["query": "날씨"], judge: block).0 == 0 && judged.isEmpty && !FileManager.default.fileExists(atPath: mark),
-          "turn gate judge (R1): before any read the web needs no judge and doesn't mark the conversation")
+    check(hook("WebSearch", ["query": "날씨"], judge: block).0 == 0 && judged.isEmpty && FileManager.default.fileExists(atPath: mark),
+          "turn gate judge (R1): before any read the web needs no judge (it marks the conversation now: sec133 p2 13)")
     // R1: "search the news, then add a to-do" keeps working on an ordinary turn.
+    ArisTurnGate.clear(folder)
     check(hook("WebSearch", ["query": "오늘 뉴스"], judge: block).0 == 0 && hook("Bash", ["command": "\(tools) todo add \"뉴스 정리\""], judge: block).0 == 0
           && judged.isEmpty, "turn gate judge (R1): search the news, then add a to-do")
     ArisTurnGate.clear(folder)

@@ -196,7 +196,8 @@ enum ArisMessageRoutes {
                 var environment = ArisAgyRelay.environment(ArisAgentRunner.environment(job: ArisSendJob.job(task: turn.isTask), worker: runner.brain.title), timeout: ArisMessageGate.sendLimit)
                 environment[ArisTurnGate.stateKey] = nil
                 let printed = ArisAgyRelay.run(words, tools: ArisAgentRunner.toolsPath, environment: environment, timeout: ArisMessageGate.sendLimit)
-                return ArisMessageGate.reported(to: to, output: printed)
+                // What it was sent to (the recipient the owner picked on the card, else the brain's own).
+                return ArisMessageGate.reported(to: words.count > 1 ? words[1] : to, output: printed)
             }
             reply("200 OK", ArisMCPRoutes.json(["status": Int(outcome.status), "output": outcome.output]))
         }

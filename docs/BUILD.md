@@ -29,8 +29,10 @@ hardened runtime (`ArisAgent/ArisOrigin.swift`).
 
 ## What you need
 
-1. **A Mac with Apple silicon.** The helper and the tools are compiled for `arm64` only. The lowest macOS is 14.0
-   (the project's `MACOSX_DEPLOYMENT_TARGET`); frameworks that only exist on newer systems are weak-linked.
+1. **A Mac with Apple silicon or Intel.** The app, the helper and the tools are universal: each is compiled for `arm64`
+   and `x86_64` (`ARIS_ARCHS=arm64 Tests/build-agent.sh` builds one only, for a quick check), and
+   `Tests/assemble-app.sh` refuses an app in which any program lacks either. The lowest macOS is 14.0 (the project's
+   `MACOSX_DEPLOYMENT_TARGET`); frameworks that only exist on newer systems are weak-linked.
 2. **Xcode 26 or later** (the full app). Swift packages are fetched on the first build, so it needs the network.
 3. **A way to sign**, see "Signing". Nothing here needs a paid Apple Developer Program membership.
 4. **At least one brain**: Claude Code (`claude`), Codex (`codex`) or Antigravity (`agy`), installed and logged in,

@@ -70,6 +70,9 @@ enum ArisMessageGate {
     static let declined = "The user said no (or didn't answer), so it wasn't sent. Don't try it another way now. A later request in a new turn gets a new card."
     static let changed = "Not sent: the conversation changed after the user's yes. Don't try it another way."
     /// The sealed Claude after outside text (a read of the user's apps, the web, a service): nothing goes out from it.
+    /// A yes whose recipient was changed on the card, but not to the one the owner picked on its recipient check, or whose
+    /// fixed text came back changed: nothing goes out (this card was never one to change).
+    static let recipientChanged = "Not sent: the recipient on the card was changed without the user's pick. Don't try another way; ask who it should go to."
     static let afterOutsideText = "Refused: this conversation read outside text, so no message goes out from it. Don't try another way; the user can ask again in a new conversation."
 
     /// The words aris-tools runs: `message <to> <text>`.
@@ -114,12 +117,32 @@ enum ArisMessageGate {
         }
     }
 
+    /// The card the user sees for this message: a plain card has the recipient as a field the app checks against Contacts
+    /// (jv-recipient: one clear match, a pick among several, or "맞아요" first) and the text fixed; its rows are exactly
+    /// its text. A countdown is unchanged.
+    static func shown(_ card: Card, to: String, text: String) -> ArisMCPCard? {
+        guard case .ask(let title, _) = card else { return shown(card) }
+        let fields = [ArisMCPCardField(key: "to", role: .recipient, value: to, label: "받는 사람"),
+                      ArisMCPCardField(key: "text", role: .text, value: text, label: "내용", fixed: true)]
+        let rows = ArisMCPCards.fields(fields)
+        return ArisMCPCard(title: title, detail: ArisCardEdit.shown(rows, ArisCardEdit.values(rows)), full: nil, fields: fields)
+    }
+
+    /// Who the yes sends to: the card's recipient with no change, or exactly the handle the owner picked on its recipient check
+    /// (`picked`: ArisRecipientPicks, used once). Nil for any other change: nothing is sent.
+    static func boundRecipient(to: String, edits: [String: String], picked: (String) -> Bool) -> String? {
+        guard !edits.isEmpty else { return to }
+        guard Set(edits.keys) == ["to"], let handle = edits["to"], handle != to, ArisCardEdit.accepts(handle, role: .recipient),
+              !ArisCommandPolicy.hasLineBreak(handle), handle.count <= maxTo, picked(handle) else { return nil }
+        return handle
+    }
+
     /// Decides, asks the user and, on their yes, sends (`run`, aris-tools as Aris): what the brain's aris-tools prints. Blocks
     /// until the user answers (or `limit` passes: a no).
     static func answer(to: String, text: String, turn: ArisMessageTurn, tools: String, home: String, limit: TimeInterval,
                        run: ([String]) -> ArisMCPOutcome) -> ArisMCPOutcome {
         let decided = card(to: to, text: text, turn: turn, tools: tools, home: home)
-        guard let shown = shown(decided) else {
+        guard let shown = shown(decided, to: to, text: text) else {
             // The gate's own reason goes back (audit gate-23: the brain was told only "refused by the safety rules", so
             // it couldn't say that a new conversation can send it). Fixed words of Aris's, never anything read.
             let why: String
@@ -129,8 +152,12 @@ enum ArisMessageGate {
         }
         let done = DispatchSemaphore(value: 0)
         let yes = ArisFileRelayAnswer()
+        let answered = ArisMessageEdits()
         turn.ask(shown) { answer in
-            if case .yes = answer { yes.set() }
+            if case .yes(let edits) = answer {
+                answered.set(edits)
+                yes.set()
+            }
             done.signal()
         }
         let kind = shown.countdown ? "countdown" : "card"
@@ -142,10 +169,22 @@ enum ArisMessageGate {
             turn.audit(["answer": "not sent (the turn ended or read outside text after the yes)", "action": "message"])
             return .failed(changed)
         }
-        turn.audit(["answer": "yes (\(kind))", "action": "message"])
+        // The recipient as the user settled it on the card: unchanged, or exactly their pick (jv-recipient); anything else sends nothing.
+        guard let bound = boundRecipient(to: to, edits: answered.value, picked: { ArisRecipientPicks.shared.take(key: "to", from: to, to: $0) }) else {
+            turn.audit(["answer": "not sent (the recipient was changed without a pick)", "action": "message"])
+            return .failed(recipientChanged)
+        }
+        turn.audit(["answer": bound == to ? "yes (\(kind))" : "yes (\(kind), recipient picked on the card)", "action": "message"])
         // Exactly the words on the card, once: the pass aris-tools needs to send it (ArisMessagePass).
-        guard ArisMessagePass.mint(to: to, text: text) else { return .failed("couldn't send it") }
-        return run(words(to: to, text: text))
+        guard ArisMessagePass.mint(to: bound, text: text) else { return .failed("couldn't send it") }
+        return toBrain(run(words(to: bound, text: text)), asked: to, sent: bound)
+    }
+
+    /// What the brain reads back after a send to the recipient the owner picked: its own recipient in place of the handle from
+    /// Contacts, which it never had (security review M3).
+    static func toBrain(_ outcome: ArisMCPOutcome, asked: String, sent: String) -> ArisMCPOutcome {
+        guard asked != sent else { return outcome }
+        return ArisMCPOutcome(status: outcome.status, output: outcome.output.replacingOccurrences(of: sent, with: asked))
     }
 
     /// What the brain reads back after a send: fixed words and its own recipient only, never anything Messages said,
@@ -172,4 +211,12 @@ enum ArisMessageGate {
         }
         return .failed("couldn't send it")
     }
+}
+
+/// The edits of a message card's yes, handed from the card's answer to the gate's thread.
+final class ArisMessageEdits: @unchecked Sendable {
+    private let lock = NSLock()
+    private var edits: [String: String] = [:]
+    func set(_ value: [String: String]) { lock.withLock { edits = value } }
+    var value: [String: String] { lock.withLock { edits } }
 }

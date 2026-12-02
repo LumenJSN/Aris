@@ -162,26 +162,14 @@ private func miscNotionCanvasTests() {
 // MARK: - 20: the login shell's PATH never holds a caller up
 
 private func miscLoginPathTests() {
-    let folder = URL(fileURLWithPath: miscHome())
-    defer { try? FileManager.default.removeItem(at: folder) }
-    let shell = folder.appendingPathComponent("slow/zsh")
-    try? FileManager.default.createDirectory(at: shell.deletingLastPathComponent(), withIntermediateDirectories: true)
-    try? Data("#!/bin/sh\nsleep 1.5; PATH='/fake/nvm/bin:/usr/bin'; eval \"$4\"\n".utf8).write(to: shell)
-    try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: shell.path)
+    // No shell is started for them (sec133 part 2, finding 2): a lookup reads files, at once, and keeps what it found.
     var kept: [[String]] = []
-    let lookup = ArisLoginPath.Lookup(shell: { shell.path }, limit: 10, retryAfter: 1_800) { kept.append($0) }
+    let lookup = ArisLoginPath.Lookup(find: { ["/fake/nvm/bin", "/usr/bin"] }) { kept.append($0) }
     let started = Date()
-    let first = lookup.folders()
-    check(first.isEmpty && Date().timeIntervalSince(started) < 0.5, "login path: a lookup never waits on the shell (none yet, at once)")
+    check(lookup.folders() == ["/fake/nvm/bin", "/usr/bin"] && Date().timeIntervalSince(started) < 0.5, "login path: a lookup answers at once")
     _ = lookup.folders()
-    lookup.settle()
-    check(lookup.folders() == ["/fake/nvm/bin", "/usr/bin"] && kept == [["/fake/nvm/bin", "/usr/bin"]],
-          "login path: the shell is asked once, in the background, and its PATH is kept (and written down for the gate)")
-    let broken = ArisLoginPath.Lookup(shell: { "/nonexistent/zsh" }, limit: 1, retryAfter: 1_800)
-    _ = broken.folders()
-    broken.settle()
-    check(broken.folders().isEmpty, "login path: a shell that can't answer leaves only the usual folders")
-    check(miscSource("ArisAgent/main.swift").contains("ArisLoginPath.warm()"), "login path: wiring: the agent asks at its start")
+    check(kept == [["/fake/nvm/bin", "/usr/bin"]], "login path: read once and kept (and written down for the gate)")
+    check(miscSource("ArisAgent/main.swift").contains("ArisLoginPath.warm()"), "login path: wiring: the agent reads them at its start")
 }
 
 // MARK: - 21: the API brain's budget

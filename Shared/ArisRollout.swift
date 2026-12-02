@@ -66,4 +66,9 @@ enum ArisRollout {
     static func wouldRefuse(_ what: String) {
         log.notice("would refuse: \(what, privacy: .public)")
     }
+
+    /// The line for something a check that is already enforced refused (a strict route's identity check, ArisPeer).
+    static func refused(_ what: String) {
+        log.notice("refused: \(what, privacy: .public)")
+    }
 }

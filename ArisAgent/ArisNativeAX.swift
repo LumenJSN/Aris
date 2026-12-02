@@ -71,13 +71,28 @@ enum ArisAX {
         return AXUIElementIsAttributeSettable(element, name as CFString, &result) == .success && result.boolValue
     }
 
-    /// An element's frame in global points (top-left origin), when it has one.
+    /// An element's frame in global points (top-left origin), when it has one whose numbers are all finite.
     static func frame(_ element: AXUIElement) -> CGRect? {
         guard let position = value(element, kAXPositionAttribute as String), let size = value(element, kAXSizeAttribute as String),
               CFGetTypeID(position) == AXValueGetTypeID(), CFGetTypeID(size) == AXValueGetTypeID() else { return nil }
         var origin = CGPoint.zero, dimensions = CGSize.zero
         guard AXValueGetValue(position as! AXValue, .cgPoint, &origin), AXValueGetValue(size as! AXValue, .cgSize, &dimensions) else { return nil }
-        return CGRect(origin: origin, size: dimensions)
+        return finite(origin, dimensions)
+    }
+
+    /// A frame from an element's position and size, or none when any of the four is infinite or NaN: an element can say
+    /// so (System Settings › Appearance, VM run 2026-11-27), and such a number in a reply aborted the helper
+    /// (JSONSerialization raises an Objective-C exception for it, which `try?` doesn't catch).
+    static func finite(_ origin: CGPoint, _ size: CGSize) -> CGRect? {
+        [origin.x, origin.y, size.width, size.height].allSatisfy(\.isFinite) ? CGRect(origin: origin, size: size) : nil
+    }
+
+    /// An element's value as a look reports it: its words, or a number's digits when the number is finite (an infinite
+    /// or NaN one is no value, as `finite` is no frame).
+    static func valueText(_ raw: AnyObject?) -> String? {
+        if let text = raw as? String { return text }
+        guard let number = raw as? NSNumber, number.doubleValue.isFinite else { return nil }
+        return number.stringValue
     }
 
     /// A text control's caret or selection.
@@ -260,8 +275,7 @@ struct ArisNativeTree {
         let description = ArisAX.string(element, kAXDescriptionAttribute as String) ?? ""
         let help = ArisAX.string(element, kAXHelpAttribute as String) ?? ""
         let placeholder = ArisAX.string(element, kAXPlaceholderValueAttribute as String) ?? ""
-        let raw = ArisAX.value(element, kAXValueAttribute as String)
-        let value: String? = (raw as? String) ?? (raw as? NSNumber)?.stringValue
+        let value = ArisAX.valueText(ArisAX.value(element, kAXValueAttribute as String))
         let actions = ArisAX.actions(element)
         let label = [title, description, placeholder, help].first { !$0.trimmingCharacters(in: .whitespaces).isEmpty } ?? ""
         let acts = !ArisAX.pressActions.isDisjoint(with: actions)

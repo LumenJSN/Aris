@@ -80,7 +80,7 @@ enum ArisWorkRecall {
         let query = ArisWorkAsk.grams(words)
         guard !query.isEmpty else { return Picked() }
         let rankedLessons = lessons
-            .filter { !$0.expired && $0.confidence >= ArisWorkLesson.offeredAt && !$0.works.isEmpty }
+            .filter { !$0.expired && !$0.outside && $0.confidence >= ArisWorkLesson.offeredAt && !$0.works.isEmpty }
             .map { ($0, relevance(asked: $0.asked, steps: $0.works, query: query)) }
             .filter { $0.1 >= lessonThreshold }
             .sorted { ($0.1 + 0.2 * $0.0.confidence, $0.0.id) > ($1.1 + 0.2 * $1.0.confidence, $1.0.id) }
@@ -214,7 +214,7 @@ enum ArisWorkRecall {
 
     /// The index `recall <words>` prints: the mark, the lessons, then the episodes.
     static func index(lessons: [ArisWorkLesson], episodes: [ArisWorkEpisode], hiddenTainted: Int, calendar: Calendar = .current) -> String {
-        var lines = [markLine(ArisWorkTaintRule.mark(of: episodes))]
+        var lines = [markLine(lessons.contains(where: \.outside) ? .outside : ArisWorkTaintRule.mark(of: episodes))]
         lines += lessons.map { String(line($0).dropFirst(2)) + ($0.outside ? outsideNote : "") }
         lines += episodes.map { indexLine($0, calendar: calendar) }
         if lessons.isEmpty && episodes.isEmpty { lines.append("(nothing recorded about that)") }
@@ -248,7 +248,7 @@ enum ArisWorkRecall {
 
     /// One lesson in full: `recall --id L3`.
     static func detail(_ lesson: ArisWorkLesson) -> String {
-        [markLine(.clean), String(line(lesson).dropFirst(2)) + (lesson.outside ? outsideNote : ""), "confidence: \(Int((lesson.confidence * 100).rounded()))%" + (lesson.expired ? " (expired: a later failure contradicted it)" : ""),
+        [markLine(lesson.outside ? .outside : .clean), String(line(lesson).dropFirst(2)) + (lesson.outside ? outsideNote : ""), "confidence: \(Int((lesson.confidence * 100).rounded()))%" + (lesson.expired ? " (expired: a later failure contradicted it)" : ""),
          "based on: " + lesson.evidence.map { "E\($0)" }.joined(separator: ", ")].joined(separator: "\n")
     }
 }

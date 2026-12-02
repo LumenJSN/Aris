@@ -2000,6 +2000,7 @@ if case .confirm(let longAsk)? = longBodyCodex.read(longBodyLine).first {
     check(longAsk.detail.hasSuffix("… (+181자)") && longAsk.full == "내용: " + cardLongBody, "codex card: the full text is on the card's expand")
 } else { check(false, "codex card: a Notion comment should be asked about") }
 // A yes holds for the same local action (it asked twice for one Excel layout); messages are asked every time.
+// (touch, not mv: since 1.3.3 a copy or move outside the work folder is outside text itself, so no yes to one is kept.)
 let remembering = ArisCodexDriver(model: "m", tools: policyTools, instructions: "i", home: "/Users/me")
 func askedAbout(_ driver: ArisCodexDriver, _ id: Int, _ command: String) -> ArisConfirmation? {
     let line = String(decoding: try! JSONSerialization.data(withJSONObject: ["id": id, "method": "item/commandExecution/requestApproval",
@@ -2007,34 +2008,34 @@ func askedAbout(_ driver: ArisCodexDriver, _ id: Int, _ command: String) -> Aris
     if case .confirm(let ask)? = driver.read(line).first { return ask }
     return nil
 }
-if let first = askedAbout(remembering, 1, "/bin/zsh -lc 'mv ~/a.txt ~/b.txt'") {
+if let first = askedAbout(remembering, 1, "/bin/zsh -lc 'touch ~/a.txt ~/b.txt'") {
     _ = remembering.decide(first.id, allow: true)
-    check(askedAbout(remembering, 2, "/bin/zsh -lc 'mv ~/a.txt ~/b.txt'") == nil, "codex: the same action again after a yes -> no second question")
-} else { check(false, "codex: mv should be asked about the first time") }
-check(askedAbout(remembering, 3, "/bin/zsh -lc 'mv ~/c.txt ~/d.txt'") != nil, "codex: a different action is still asked about")
+    check(askedAbout(remembering, 2, "/bin/zsh -lc 'touch ~/a.txt ~/b.txt'") == nil, "codex: the same action again after a yes -> no second question")
+} else { check(false, "codex: touch should be asked about the first time") }
+check(askedAbout(remembering, 3, "/bin/zsh -lc 'touch ~/c.txt ~/d.txt'") != nil, "codex: a different action is still asked about")
 if let message = askedAbout(remembering, 4, "/bin/zsh -lc '\(policyTools) message 엄마 hi'") {
     _ = remembering.decide(message.id, allow: true)
     check(askedAbout(remembering, 5, "/bin/zsh -lc '\(policyTools) message 엄마 hi'") != nil, "codex: sending again is asked again (never sent twice silently)")
 } else { check(false, "codex: a message should be asked about") }
-if let no = askedAbout(remembering, 6, "/bin/zsh -lc 'mv ~/e.txt ~/f.txt'") {
+if let no = askedAbout(remembering, 6, "/bin/zsh -lc 'touch ~/e.txt ~/f.txt'") {
     _ = remembering.decide(no.id, allow: false)
-    check(askedAbout(remembering, 7, "/bin/zsh -lc 'mv ~/e.txt ~/f.txt'") == nil, "codex: the same action again after a no in that turn -> declined, not asked")
+    check(askedAbout(remembering, 7, "/bin/zsh -lc 'touch ~/e.txt ~/f.txt'") == nil, "codex: the same action again after a no in that turn -> declined, not asked")
     _ = remembering.ask("next turn")
-    check(askedAbout(remembering, 8, "/bin/zsh -lc 'mv ~/e.txt ~/f.txt'") != nil, "codex: a no isn't remembered as a yes")
+    check(askedAbout(remembering, 8, "/bin/zsh -lc 'touch ~/e.txt ~/f.txt'") != nil, "codex: a no isn't remembered as a yes")
 }
 // The owner's ruling: after outside text a remembered yes is never used, and nothing new is remembered.
 let taintRemember = ArisCodexDriver(model: "m", tools: policyTools, instructions: "i", home: "/Users/me")
-if let first = askedAbout(taintRemember, 1, "/bin/zsh -lc 'mv ~/g.txt ~/h.txt'") {
+if let first = askedAbout(taintRemember, 1, "/bin/zsh -lc 'touch ~/g.txt ~/h.txt'") {
     _ = taintRemember.decide(first.id, allow: true)
-    check(askedAbout(taintRemember, 2, "/bin/zsh -lc 'mv ~/g.txt ~/h.txt'") == nil, "remembered yes: the identical action is still remembered when untainted")
+    check(askedAbout(taintRemember, 2, "/bin/zsh -lc 'touch ~/g.txt ~/h.txt'") == nil, "remembered yes: the identical action is still remembered when untainted")
     taintRemember.markUntrusted()
-    check(askedAbout(taintRemember, 3, "/bin/zsh -lc 'mv ~/g.txt ~/h.txt'") != nil, "remembered yes: never used after outside text")
-} else { check(false, "remembered yes: mv should be asked about the first time") }
-if let tainted = askedAbout(taintRemember, 4, "/bin/zsh -lc 'mv ~/i.txt ~/j.txt'") {
+    check(askedAbout(taintRemember, 3, "/bin/zsh -lc 'touch ~/g.txt ~/h.txt'") != nil, "remembered yes: never used after outside text")
+} else { check(false, "remembered yes: touch should be asked about the first time") }
+if let tainted = askedAbout(taintRemember, 4, "/bin/zsh -lc 'touch ~/i.txt ~/j.txt'") {
     _ = taintRemember.decide(tainted.id, allow: true)
     _ = taintRemember.newConversation()
-    check(askedAbout(taintRemember, 5, "/bin/zsh -lc 'mv ~/i.txt ~/j.txt'") != nil, "remembered yes: a yes after outside text isn't remembered, even in a clean thread")
-} else { check(false, "remembered yes: a tainted mv should be asked about") }
+    check(askedAbout(taintRemember, 5, "/bin/zsh -lc 'touch ~/i.txt ~/j.txt'") != nil, "remembered yes: a yes after outside text isn't remembered, even in a clean thread")
+} else { check(false, "remembered yes: a tainted touch should be asked about") }
 // The key binds the exact content: a file edit's path and diff, a command's whole text, an MCP call's whole arguments.
 func editStarted(_ item: String, _ diff: String) -> String {
     #"{"method":"item/started","params":{"item":{"type":"fileChange","id":"\#(item)","changes":[{"path":"/Users/me/Documents/essay.md","diff":"\#(diff)","kind":{"type":"update"}}]}}}"#
@@ -2072,23 +2073,23 @@ func askedIn(_ driver: ArisCodexDriver, _ id: Int, _ command: String, cwd: Strin
     if case .confirm(let ask)? = driver.read(line).first { return ask }
     return nil
 }
-if let first = askedIn(cwdRemember, 1, "/bin/zsh -lc 'mv a.txt b.txt'", cwd: "/Users/me/x") {
+if let first = askedIn(cwdRemember, 1, "/bin/zsh -lc 'touch a.txt b.txt'", cwd: "/Users/me/x") {
     _ = cwdRemember.decide(first.id, allow: true)
-    check(askedIn(cwdRemember, 2, "/bin/zsh -lc 'mv a.txt b.txt'", cwd: "/Users/me/x") == nil
-          && askedIn(cwdRemember, 3, "/bin/zsh -lc 'mv a.txt b.txt'", cwd: "/Users/me/y") != nil, "remembered yes: a command is remembered with its folder")
+    check(askedIn(cwdRemember, 2, "/bin/zsh -lc 'touch a.txt b.txt'", cwd: "/Users/me/x") == nil
+          && askedIn(cwdRemember, 3, "/bin/zsh -lc 'touch a.txt b.txt'", cwd: "/Users/me/y") != nil, "remembered yes: a command is remembered with its folder")
     _ = cwdRemember.newConversation()
-    check(askedIn(cwdRemember, 4, "/bin/zsh -lc 'mv a.txt b.txt'", cwd: "/Users/me/x") != nil, "remembered yes: a new conversation forgets every yes (M5)")
-} else { check(false, "remembered yes: mv in a folder should be asked about") }
+    check(askedIn(cwdRemember, 4, "/bin/zsh -lc 'touch a.txt b.txt'", cwd: "/Users/me/x") != nil, "remembered yes: a new conversation forgets every yes (M5)")
+} else { check(false, "remembered yes: touch in a folder should be asked about") }
 // M2: a remembered yes that taint keeps from applying says why on the card.
 let taintReasonDriver = ArisCodexDriver(model: "m", tools: policyTools, instructions: "i", home: "/Users/me")
-if let first = askedAbout(taintReasonDriver, 1, "/bin/zsh -lc 'mv ~/k.txt ~/l.txt'") {
+if let first = askedAbout(taintReasonDriver, 1, "/bin/zsh -lc 'touch ~/k.txt ~/l.txt'") {
     _ = taintReasonDriver.decide(first.id, allow: true)
     taintReasonDriver.markUntrusted()
-    let again = askedAbout(taintReasonDriver, 2, "/bin/zsh -lc 'mv ~/k.txt ~/l.txt'")
+    let again = askedAbout(taintReasonDriver, 2, "/bin/zsh -lc 'touch ~/k.txt ~/l.txt'")
     check(again?.detail.hasPrefix(ArisEscalation.taintedReason + "\n") == true, "remembered yes: blocked by taint, the card says why")
-    check(askedAbout(taintReasonDriver, 3, "/bin/zsh -lc 'mv ~/m.txt ~/n.txt'")?.detail.hasPrefix(ArisEscalation.taintedReason) == false,
+    check(askedAbout(taintReasonDriver, 3, "/bin/zsh -lc 'touch ~/m.txt ~/n.txt'")?.detail.hasPrefix(ArisEscalation.taintedReason) == false,
           "remembered yes: a card no yes was remembered for doesn't say so")
-} else { check(false, "remembered yes: mv should be asked about for the taint reason") }
+} else { check(false, "remembered yes: touch should be asked about for the taint reason") }
 check(ArisEscalation.card(for: ArisConfirmation(id: "c", title: "t", detail: ArisEscalation.taintedReason + "\nx"), approvable: true, hardLine: nil,
                           tainted: true).detail == ArisEscalation.taintedReason + "\nx", "taint: the reason is said once on a card")
 // M6: only the thread Aris is in may ask.
@@ -2245,8 +2246,9 @@ check(ArisRiskPolicy.bringsInUntrusted(.shell("cat ~/Downloads/invoice.txt"), to
       && ArisRiskPolicy.bringsInUntrusted(.mcp(server: "aris_notion", tool: "notion-search"), tools: riskTools, home: riskHome)
       && ArisRiskPolicy.bringsInUntrusted(.browserTask("x"), tools: riskTools, home: riskHome),
       "risk: files, the screen, the clipboard, tools and Aside bring in text that could carry instructions")
-check(!ArisRiskPolicy.bringsInUntrusted(.shell("\(riskTools) weather Seoul"), tools: riskTools, home: riskHome)
-      && !ArisRiskPolicy.bringsInUntrusted(.shell("ls \(riskWork)"), tools: riskTools, home: riskHome), "risk: weather and Aris's own folder don't")
+check(ArisRiskPolicy.bringsInUntrusted(.shell("\(riskTools) weather Seoul"), tools: riskTools, home: riskHome)
+      && !ArisRiskPolicy.bringsInUntrusted(.shell("ls \(riskWork)"), tools: riskTools, home: riskHome),
+      "risk: Aris's own folder doesn't; a service's answer (the weather) does, as on the open Claude and the API brain (sec133 p2 1)")
 let tainted = ArisCodexDriver(model: "m", tools: policyTools, instructions: "i", home: "/Users/me")
 func decision(_ driver: ArisCodexDriver, _ id: Int, _ command: String) -> String {
     let line = String(decoding: try! JSONSerialization.data(withJSONObject: ["id": id, "method": "item/commandExecution/requestApproval",
@@ -11652,6 +11654,8 @@ runMusicWakeTests()
 runHandsFreeWakeTests()
 runSessionSendTests()
 runDesktopBackgroundTests()
+runNonFiniteTests()
+runLookTruncTests()
 runComputerUseTests()
 runSessionSendAllTests()
 runEchoFixTests()
@@ -11737,7 +11741,18 @@ runFix132bTests()
 runMemfixTests()
 runFix132cTests()
 runFix132dTests()
+runFix133aTests()
 runAsideTests()
+runMCPAuthTests()
+runRecipientTests()
 MainActor.assumeIsolated { runCctabTests() }
+MainActor.assumeIsolated { runUsageLineTests() }
+runSoakFixTests()
+MainActor.assumeIsolated { runSec133CardTests() }
+runSec133PeerTests()
+runSec133HookTests()
+runSec133CodexTests()
+MainActor.assumeIsolated { runSec133bRedTests() }
+MainActor.assumeIsolated { runSec133bTests() }
 print(failures == 0 ? "\nALL PASSED" : "\n\(failures) FAILED")
 exit(failures == 0 ? 0 : 1)

@@ -196,6 +196,9 @@ extension ArisController {
         // The owner's ②A: the card's values as they leaves them go to POST /confirm with their answer (ArisCardEditLedger).
         let editor = ArisCardEditor.shared
         editor.start(ask)
+        // jv-recipient: a send card's recipient is checked against Contacts now, before anything can be sent.
+        let recipients = ArisRecipientDesk.shared
+        recipients.start(ask)
         // The card's wait is the kernel's from the moment it is up (a continuation for this showing, resumed once by
         // answerQuestion, by another card, or as cancelled when the turn ends): an answer given while the question is
         // read out is kept for it.
@@ -208,6 +211,7 @@ extension ArisController {
                 KeyboardFocus.releaseCard()
             }
             ArisCardEditLedger.record(id: ask.id, fields: ask.fields, values: editor.values(for: ask))
+            ArisRecipientLedger.record(id: ask.id, attest: recipients.choice(for: ask.id)?.attest)
             ArisCardEar.shared.clear(card: ask.id)
         }
         setSession(session.asking(ask))
@@ -221,10 +225,13 @@ extension ArisController {
         // Muted, or Aris's own card in quiet time (ArisQuiet): shown, never read aloud, and no microphone opens either.
         if quiet || !ArisQuietGate.maySpeak(heard: session.heard) { return await clickAnswer(ask, key: key, waiter: waiter) }
         if !silentSpeech { ClaudeSounds.play(.approval, starter: ArisQuietGate.starter(heard: session.heard)) }
-        // In a conversation, or for a hands-free card, a spoken yes isn't taken (the microphone hears more than the user).
-        let voiceYes = ArisConfirmReply.voiceYes(inConversation: conversation.isOpen, handsFree: handsFree)
         // Said in the language the card is drawn in (the request's).
         let english = ArisCardEnglish.isEnglish(request: session.heard) || ArisConfirmReply.isEnglish(ask)
+        // A spoken yes counts only for a card whose whole text is in what Aris reads aloud (security review 2026-12-01,
+        // finding 29); otherwise Aris says to press 허용 or Y, and the card waits for that with its microphone closed.
+        let said = ArisConfirmReply.question(for: ask, english: english, job: job)
+        let voiceYes = ArisConfirmReply.voiceYes(inConversation: conversation.isOpen, handsFree: handsFree)
+            && ArisConfirmReply.voiceYes(for: ask, said: said, english: english)
         if let after {
             // What Aris was saying when the card came is finished first, with the card already up and answerable (its
             // click hold counts from when it was drawn, not from here). An answer meanwhile stops the voice and is
@@ -244,6 +251,8 @@ extension ArisController {
         guard cardUp(ask) else { return covered() }
         if let answered = settled(early) { return answered }
         guard !Task.isCancelled else { return cancelledWait() }
+        // A card more than its question said: a click, Y or N answers it (the card says it isn't listening).
+        if !voiceYes { return await clickAnswer(ask, key: key, waiter: waiter) }
         let listener = ArisListener()
         // What was said since the last spoken change of the card ("내일로 바꿔"), which is never an answer.
         var heard = ArisCardListening()
@@ -292,12 +301,24 @@ extension ArisController {
         var outcome: ArisCardOutcome?
         // Words the word rules call no answer are read by the fast model, where there is one (ArisCardIntent).
         let judge = cardJudge(ask, voiceYes: voiceYes, ownerContent: ownerContent)
+        // jv-recipient: a pick or a confirm by voice uses its words up (a send word with it is no yes); a yes before it
+        // only says to pick first and is dropped. Run before the loop and at the end of each turn of it, so it always
+        // comes before the loop's answer check (nothing suspends in between).
+        func recipientHeard() {
+            let recipient = ArisRecipientHeard.step(heard, choice: recipients.choice(for: ask.id), at: Self.uptime, voiceYes: voiceYes)
+            guard recipient.step != .none else { return }
+            log.notice("the recipient check heard: \(String(describing: recipient.step), privacy: .public)")
+            heard = recipient.heard
+            withAnimation(ArisGlass.resize) { recipients.heard(recipient.step, card: ask.id) }
+            deadline = ContinuousClock.now + wait
+        }
+        recipientHeard()
         while ContinuousClock.now < deadline, cardUp(ask), heard.answer(at: Self.uptime, voiceYes: voiceYes) == nil {
             // A spoken change re-shows the card and waits again for the answer; it never sends. Only where a spoken yes
             // may count: in a conversation or for a hands-free card the microphone hears more than the user.
             if !ask.fields.isEmpty, voiceYes, let change = heard.revision(at: Self.uptime, fields: ask.fields, values: editor.values(for: ask)) {
                 log.notice("the card changed by voice: \(change.keys.sorted().joined(separator: ","), privacy: .public)")
-                withAnimation(ArisGlass.resize) { editor.revise(change) }
+                withAnimation(ArisGlass.resize) { recipients.revise(change, card: ask.id, editor: editor) }
                 heard = heard.consumed(at: Self.uptime)
                 deadline = ContinuousClock.now + wait
             }
@@ -306,6 +327,7 @@ extension ArisController {
             if await waiterEnded() { break }
             outcome = await kernel.waitForCard(key, atMost: .milliseconds(200))
             if outcome != nil { break }
+            recipientHeard()
         }
         // A click, Y or N given while the card was up is its answer (the kernel's outcome for this showing). Anything
         // else from a card that is no longer up is no answer at all.
@@ -324,6 +346,8 @@ extension ArisController {
         // Only what came after the last spoken change is the answer.
         // A yes the model read stands only if the final transcript has no no or negation in it (ArisCardListening.settled).
         var answer = typed ?? heard.settled(final, at: Self.uptime, voiceYes: voiceYes)
+        // A spoken yes before the recipient was picked or confirmed answers nothing (jv-recipient): the card says so and waits.
+        if typed == nil, answer == true, !recipients.yes(ask) { answer = nil }
         var heardAnswer = typed == nil && answer != nil
         if heardAnswer, heard.judged?.words != heard.rest, let said = answer { log.notice("\(ArisCardIntent.logLine(said ? .allow : .decline, milliseconds: 0, source: .local), privacy: .public)") }
         // A spoken yes in a voice that is clearly not the owner's (F1) answers nothing: Aris says so, and the card waits.

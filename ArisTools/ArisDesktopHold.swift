@@ -22,7 +22,7 @@ func desktopHold(gap: Bool = true) {
     case .held(let id): asked = ["held": id]
     }
     if gap { asked["gap"] = true }
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-hold") else { fail("Aris's agent isn't set up (no token)") }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-hold"), ArisOrigin.tokenMayGo(to: url) else { fail("Aris's agent isn't set up (no token)") }
     // The lock's own wait (90 s), a job's wait for a gap (45 s), and a little more.
     let wait: TimeInterval = 150
     var request = URLRequest(url: url, timeoutInterval: wait)

@@ -152,6 +152,8 @@ struct ArisLiveSettings: View {
         .overlay { ArisSettingsModalHost(overlay: overlay) { sheet($0) } }
         // Everything drawn here, the sheets and toasts too, words itself for the page that is open.
         .environment(\.arisWords, wording)
+        // Nothing moves while the window is closed, minimised or covered (ArisSettingsClocks): its views stay alive.
+        .environment(\.arisSettingsShown, window.visible)
         // Each time a page shows: switched to, or the window opened again on it (seventh VM pass: 기억 kept the list it
         // had when the window last closed until another page was picked).
         .task(id: "\(nav.page.rawValue)|\(window.visible)") {
@@ -886,6 +888,15 @@ struct ArisLiveSettings: View {
             ArisWakeRecordSheet(model: .shared) { overlay.sheet = nil }
         case .voiceEnrol:
             ArisVoiceEnrolSheet(model: .shared) { overlay.sheet = nil }
+        case .mcpSignIn:
+            if let row = services.signInRow {
+                ArisMCPSignInSheet(facts: services.facts(row), stage: services.sheetStage(row), icon: services.icons[row.id],
+                                   busy: services.busy.contains(row.id), clientID: $services.clientID, clientSecret: $services.clientSecret,
+                                   clientError: services.clientError, actions: services.actions(row))
+                    .task(id: row.id) { await services.loadIcon(row) }
+            } else {
+                Color.clear.frame(height: 1).onAppear { overlay.sheet = nil }
+            }
         case .team:
             VStack(alignment: .leading, spacing: 22) {
                 ArisFaceStageView()

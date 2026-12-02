@@ -163,6 +163,10 @@ struct ArisPalette {
     var capRecordingBorder: Color { pick(Color(arisHex: 0xbfdbfe), Color(arisHex: 0x60a5fa, 0.5)) }
     var capRecordingInk: Color { pick(Color(arisHex: 0x1e3a8a), Color(arisHex: 0xdbeafe)) }
 
+    /// The sign-in sheet's link (내 클라이언트 ID 쓰기) and its hover, and nowhere else (the sign-in mockup's values).
+    var link: Color { pick(Color(arisHex: 0x007aff), Color(arisHex: 0x0a84ff)) }
+    var linkHover: Color { pick(Color(arisHex: 0x0060df), Color(arisHex: 0x409cff)) }
+
     /// The focus ring and the highlight a search result lands with (the accent, #126ff6 unless the user picks one).
     var accent: Color { Color(arisHex: 0x126ff6) }
 
@@ -177,6 +181,7 @@ struct ArisPalette {
 
 private struct StillKey: EnvironmentKey { static let defaultValue = false }
 private struct EnteringKey: EnvironmentKey { static let defaultValue = true }
+private struct ShownKey: EnvironmentKey { static let defaultValue = true }
 
 extension EnvironmentValues {
     /// The palette for the current appearance.
@@ -192,6 +197,13 @@ extension EnvironmentValues {
     var arisSettingsStill: Bool {
         get { self[StillKey.self] }
         set { self[StillKey.self] = newValue }
+    }
+
+    /// The window is on screen (ArisSettingsWindow.visible): its moving parts stop while it is closed, minimised or
+    /// covered (ArisSettingsClocks).
+    var arisSettingsShown: Bool {
+        get { self[ShownKey.self] }
+        set { self[ShownKey.self] = newValue }
     }
 }
 

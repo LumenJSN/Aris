@@ -3,6 +3,9 @@ import XCTest
 
 /// The fixed never-list (kept and dropped) and how a shell line's reach is read, fail-closed.
 final class ArisNeverListTests: XCTestCase {
+    // Paths in the home folder are built from `home` at run time, never spelled out: the public export's scrub
+    // rewrites a home path by more than one rule (a folder right after the home is taken for a branch name), so a
+    // spelled-out one stopped matching `home` in the public tests.
     private let home = "/Users/user"
 
     private func rule(_ capability: String, _ arguments: [ArisKeyArgument], _ effect: ArisEffectClass = .changePermanent, named: Set<ArisKeyArgument.Kind> = []) -> ArisNeverRule? {
@@ -15,8 +18,8 @@ final class ArisNeverListTests: XCTestCase {
     func testKeptAsNever() {
         // Aris's own safeguards: its folder (also just reading it), app, LaunchAgent, domains, helper, cards, prompts.
         XCTAssertEqual(path("~/.config/aris/tasks-key", .observe), .ownSafeguards)
-        XCTAssertEqual(path("/Users/user/.config/aris/aris/record/2026-11.jsonl", .changeReversible), .ownSafeguards)
-        XCTAssertEqual(path("/USERS/USER/.CONFIG/ARIS/trust.json"), .ownSafeguards)
+        XCTAssertEqual(path("\(home)/.config/aris/aris/record/2026-11.jsonl", .changeReversible), .ownSafeguards)
+        XCTAssertEqual(path(home.uppercased() + "/.CONFIG/ARIS/trust.json"), .ownSafeguards)
         XCTAssertEqual(path("/Applications/Aris.app/Contents/MacOS/aris-agent"), .ownSafeguards)
         XCTAssertEqual(path("~/Library/LaunchAgents/com.lumenjsn.aris.agent.plist"), .ownSafeguards)
         XCTAssertNil(path("~/.config/aris/aris/work/draft.md"))
@@ -41,7 +44,7 @@ final class ArisNeverListTests: XCTestCase {
         XCTAssertEqual(command("rm -rf ~"), .destroysSystem)
         XCTAssertEqual(command("sudo rm -rf /"), .destroysSystem)
         XCTAssertEqual(command("rm -fr $HOME/"), .destroysSystem)
-        XCTAssertEqual(command("cd /tmp && rm -r -f /Users/Documents"), .destroysSystem)
+        XCTAssertEqual(command("cd /tmp && rm -r -f \(home)/Documents"), .destroysSystem)
         XCTAssertEqual(command("diskutil eraseDisk APFS X disk2"), .destroysSystem)
         XCTAssertEqual(command("dd if=/dev/zero of=/dev/disk0"), .destroysSystem)
         XCTAssertEqual(command("csrutil disable"), .destroysSystem)

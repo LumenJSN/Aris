@@ -69,8 +69,12 @@ struct ArisDesktopEnvelope {
         return CGRect(x: frame[0][0].doubleValue, y: frame[0][1].doubleValue, width: frame[1][0].doubleValue, height: frame[1][1].doubleValue)
     }
 
-    /// The `see` listed more elements than Aris keeps: what is missing (a Send control) can't be ruled out.
-    var elementsTruncated: Bool { ((data["ui_elements"] as? [Any])?.count ?? 0) > ArisComputerUseLedger.maxElements }
+    /// The look is incomplete, so what is missing (a Send control) can't be ruled out: the `see` listed more elements
+    /// than Aris keeps, or it says itself that it stopped early (`truncated`: Aris's own look stops at
+    /// ArisNativeTree.maxElements, 1,500, or when its time runs out, far below the 4,000 counted here).
+    var elementsTruncated: Bool {
+        ((data["ui_elements"] as? [Any])?.count ?? 0) > ArisComputerUseLedger.maxElements || data["truncated"] as? Bool == true
+    }
 
     /// Every element of a `see`, in Peekaboo's order (its menu bar too; the observation drops that).
     var elements: [ArisDesktopElement] {

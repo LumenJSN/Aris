@@ -120,6 +120,25 @@ enum ArisDeixis {
         return "Recently copied (newest first):\n" + lines.joined(separator: "\n")
     }
 
+    /// "replace banana with cherry", "바나나를 체리로 바꿔 줘": a piece of text named, and what goes in its place, with no
+    /// pointing word (eighteenth VM run, R2e: the quick brain said nothing about a banana was open, without a look). The
+    /// screen's turn takes it, so the window is looked at before the brain answers (keepsLook). Only "replace/swap X
+    /// with/for Y" and "X를 Y로 바꿔/고쳐/교체": "change X to Y" is as often talk ("change jobs to something else"), and a
+    /// look there would put cards on an ordinary conversation.
+    private static let replaceEnglish = #"(?i)\b(replace|swap)\s+\S.{0,80}?\s+(with|for)\s+\S"#
+    private static let replaceKorean = #"\S(을|를)\s+(\S+\s+){0,3}?\S*(으로|로)\s*(바꿔|바꾸|바꿀|고쳐|고치|교체)"#
+
+    static func replacesNamedText(_ text: String) -> Bool {
+        text.range(of: replaceEnglish, options: .regularExpression) != nil || text.range(of: replaceKorean, options: .regularExpression) != nil
+    }
+
+    /// Whether the look taken for a turn goes along with it: always for words that point at the screen; for a replace
+    /// named only by its words, only when the field in front takes text (`fieldInFront`: the look kept that field), so a
+    /// calendar or a to-do change carries nothing of the screen.
+    static func keepsLook(_ text: String, fieldInFront: Bool) -> Bool {
+        refersToScreen(text) || (replacesNamedText(text) && fieldInFront)
+    }
+
     /// "이거 정중하게 바꿔줘": the answer replaces the selected text instead of being read out.
     static func wantsRewrite(_ text: String) -> Bool {
         refersToScreen(text) && text.range(of: rewriteWords, options: .regularExpression) != nil

@@ -28,7 +28,7 @@ func session(_ args: [String]) {
     case .failure(let why): fail(why.text)
     case .success(let made): body = made
     }
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/session-tool") else { fail("Aris's agent isn't set up (no token)") }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/session-tool"), ArisOrigin.tokenMayGo(to: url) else { fail("Aris's agent isn't set up (no token)") }
     // The user's card waits up to ten minutes for a background job, then the checks and the typing take seconds.
     let wait: TimeInterval = 720
     var request = URLRequest(url: url, timeoutInterval: wait)

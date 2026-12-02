@@ -19,6 +19,8 @@ final class ArisSettingsOverlay: ObservableObject {
 
     enum Sheet: String, Identifiable {
         case export, diagnostics, wipe, uninstall, languages, restart, removeMate, memoryImport, featureDetail, wakeRecord, voiceEnrol
+        /// A remote MCP server's sign-in (ArisMCPSignInSheet).
+        case mcpSignIn
         /// 할 수 있는 일's 팀원 and 스킬, which draw themselves as whole pages, in a large sheet (option A).
         case team, skills
         var id: Self { self }

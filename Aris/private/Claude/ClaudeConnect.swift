@@ -61,6 +61,22 @@ enum ClaudeConnect {
         connectedNow = (try? read(folder.appendingPathComponent("settings.json"))).map(ClaudeHookSettings.connected)
     }
 
+    /// At launch, with the folder already granted: an earlier install's http hooks (Claude Code posting the token to
+    /// 127.0.0.1:23350 itself) become today's command hooks, which speak only to the hook socket (finding 4). Nothing
+    /// else in the file changes, it is backed up first, and nothing is asked.
+    static func migrateQuietly() {
+        guard let script = Bundle.main.path(forResource: "aris-claude-hook", ofType: "sh"), let folder = resolvedFolder() else { return }
+        defer { folder.stopAccessingSecurityScopedResource() }
+        let file = folder.appendingPathComponent("settings.json")
+        guard let before = try? read(file), ClaudeHookSettings.hasHTTPHooks(before) else { return }
+        do {
+            try write(ClaudeHookSettings.migratingHTTPHooks(before, script: script), to: file, folder: folder)
+            log.notice("claude: http hooks turned into command hooks")
+        } catch {
+            log.error("claude: http hooks not turned: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     /// The uninstall: Aris's hooks off, quietly, when the folder was granted.
     static func removeQuietly() {
         guard resolvedFolder() != nil else { return }

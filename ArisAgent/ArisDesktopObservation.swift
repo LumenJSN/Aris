@@ -35,7 +35,7 @@ struct ArisDesktopObservation {
     /// The window's frame (global points) when the look was taken: positions are compared relative to it, so a window
     /// that only moved isn't a changed control (I4).
     var frame: CGRect? = nil
-    /// Peekaboo listed more elements than were kept (ArisDesktopEnvelope.elementsTruncated).
+    /// The look is incomplete: it listed more elements than were kept, or stopped early (ArisDesktopEnvelope.elementsTruncated).
     var truncated = false
 
     /// Where an element sits inside the window (its top-left, window-relative when the frame is known).
@@ -119,6 +119,9 @@ struct ArisDesktopObservation {
         return acting.count <= 1 && marks.isEmpty
     }
 
+    /// What the brain is told under an incomplete look.
+    static let truncatedLine = "(This look is incomplete: the window has more than one look reads, so a control that isn't listed may still be there.)"
+
     static let poorLine = "This window shows almost nothing to accessibility (a canvas or a custom-drawn view). `desktop see --app \"<App>\" --ocr` " +
         "adds the text on screen as @…:tN marks with their boxes (click one), or `desktop click-at --app \"<App>\" --target \"<what>\"` " +
         "has Aris look at the window and click it."
@@ -145,6 +148,8 @@ struct ArisDesktopObservation {
     func render(limit: Int = 30_000, poor: String? = nil, find: String? = nil, max: Int = ArisDesktopObservation.findMax) -> String {
         var lines = ["\(target.name) · window \(window) “\(title)”\(isDialog ? " (a dialog)" : "") · see \(snapshot)"]
         if let note { lines.append(note) }
+        // First, so a listing cut at `limit` still says it.
+        if truncated { lines.append(Self.truncatedLine) }
         let found = find.map { matching($0, max: max) }
         if let found, let find {
             lines.append("Only the controls holding “\(ArisDesktopCard.shown(find))”: \(min(found.total, max)) of \(found.total) shown (the window has \(shown.count + marks.count) in all).")

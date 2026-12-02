@@ -61,6 +61,9 @@ swiftc -o "$OUT" "$DIR/main.swift" "$SRC/ClaudeModels.swift" "$SRC/ClaudeStore.s
   "$DIR/mcp-tests.swift" "$DIR/../ArisAgent/ArisMCPSchema.swift" "$DIR/../ArisAgent/ArisMCPPolicy.swift" "$DIR/../ArisAgent/ArisMCPConfig.swift" \
   "$DIR/../ArisAgent/ArisMCPSecrets.swift" "$DIR/../ArisAgent/ArisMCPTransport.swift" "$DIR/../ArisAgent/ArisMCPClient.swift" \
   "$DIR/../ArisAgent/ArisMCPHub.swift" "$DIR/../ArisAgent/ArisMCPCaller.swift" "$DIR/../ArisAgent/ArisMCPCards.swift" "$DIR/../ArisTools/ArisMCPRequest.swift" \
+  "$DIR/mcpauth-tests.swift" "$DIR/../ArisAgent/ArisMCPOAuthCore.swift" "$DIR/../ArisAgent/ArisMCPHostCheck.swift" "$DIR/../ArisAgent/ArisMCPOAuthStore.swift" "$DIR/../ArisAgent/ArisMCPWebFetch.swift" \
+  "$DIR/../ArisAgent/ArisMCPOAuthLoopback.swift" "$DIR/../ArisAgent/ArisMCPOAuth.swift" "$DIR/../ArisAgent/ArisMCPOAuth+SignIn.swift" \
+  "$DIR/../ArisAgent/ArisMCPIcons.swift" "$DIR/../ArisAgent/ArisMCPHub+OAuth.swift" \
   "$DIR/judge-tests.swift" "$DIR/../ArisTools/ArisReadGate.swift" "$DIR/../ArisAgent/ArisReadJudge.swift" "$DIR/../ArisAgent/ArisAgySearch.swift" \
   "$DIR/../ArisTools/ArisWebFetch.swift" \
   "$DIR/api-brain-tests.swift" "$DIR/../ArisAgent/ArisAPIPreset.swift" "$DIR/../ArisAgent/ArisAPITransport.swift" \
@@ -215,6 +218,8 @@ swiftc -o "$OUT" "$DIR/main.swift" "$SRC/ClaudeModels.swift" "$SRC/ClaudeStore.s
   "$DIR/session-send-tests.swift" "$SRC/ClaudeSessionsRoute.swift" "$DIR/../ArisAgent/ArisSessionPick.swift" "$DIR/../ArisAgent/ArisSessionSend.swift" \
   "$DIR/../ArisAgent/ArisSessionChecks.swift" "$DIR/../ArisAgent/ArisAsideLocal.swift" "$DIR/../ArisTools/ArisDevinRead.swift" \
   "$DIR/desktop-bg-tests.swift" "$DIR/../ArisAgent/ArisNativeRunner.swift" "$DIR/../ArisAgent/ArisNativeAX.swift" \
+  "$DIR/nonfinite-tests.swift" "$DIR/looktrunc-tests.swift" \
+  "$DIR/soakfix-tests.swift" "$DIR/../Aris/components/Settings/ArisSettingsClocks.swift" \
   "$DIR/../ArisAgent/ArisNativeInput.swift" "$DIR/../ArisAgent/ArisNativeShot.swift" "$DIR/../ArisAgent/ArisNativeApps.swift" \
   "$DIR/cu-tests.swift" "$DIR/../ArisAgent/ArisNativeKeyLayout.swift" "$DIR/../ArisAgent/ArisNativeFocusGap.swift" \
   "$DIR/../ArisAgent/ArisNativeTextLadder.swift" "$DIR/../ArisAgent/ArisNativeTextLive.swift" "$DIR/../ArisAgent/ArisAXBudget.swift" \
@@ -284,13 +289,21 @@ swiftc -o "$OUT" "$DIR/main.swift" "$SRC/ClaudeModels.swift" "$SRC/ClaudeStore.s
   "$DIR/card132-tests.swift" "$DIR/deepseek-tests.swift" \
   "$DIR/fix132b-tests.swift" "$DIR/fix132c-tests.swift" "$SRC/../Aris/ArisAppTaken.swift" \
   "$DIR/fix132d-tests.swift" "$DIR/../ArisTools/ArisTimerLog.swift" \
+  "$DIR/fix133a-tests.swift" \
   "$DIR/memfix-tests.swift" "$SRC/../Aris/ArisClipboardThumbnail.swift" \
+  "$DIR/recipient-tests.swift" "$SRC/../Aris/ArisRecipientHeard.swift" \
   "$DIR/decision-tests.swift" "$DIR"/../Shared/Core/Decide/*.swift "$SRC/../Aris/ArisDecider.swift" "$SRC/../Aris/ArisRouter+Decide.swift" "$SRC/../Aris/ArisRouterModels+Chat.swift" "$DIR/../Aris/components/Settings/ArisAIDecisionModels.swift" \
   "$DIR/stt-tests.swift" "$DIR"/../Shared/Core/Hearing/Recognise/*.swift \
   "$DIR/hang-tests.swift" "$SRC/../Aris/Audio/ArisAudioListeners.swift" "$SRC/../Aris/Audio/ArisAudioWatch.swift" "$SRC/../Aris/Audio/ArisAudioHALLive.swift" "$SRC/../Aris/ArisMicSetting.swift" \
   "$DIR/safe10-tests.swift" "$DIR/../Shared/ArisNoStore.swift" "$DIR/../ArisAgent/ArisHelperCaches.swift" "$DIR/../Aris/components/Settings/ArisSavedKeyRows.swift" \
   "$DIR/quick-tests.swift" "$DIR/../ArisAgent/Teach/ArisTeachRunOnce.swift" \
-  "$DIR/cctab-tests.swift" "$DIR/cctab-render/scene.swift" "$SRC/ClaudeCardFit.swift" "$SRC/ClaudeAnswerViews.swift" "$SRC/NotchButtonStyle.swift" "$SRC/ClaudeAttention.swift" "$SRC/TerminalJump.swift"
+  "$DIR/cctab-tests.swift" "$DIR/cctab-render/scene.swift" "$SRC/ClaudeCardFit.swift" "$SRC/ClaudeAnswerViews.swift" "$SRC/NotchButtonStyle.swift" "$SRC/ClaudeAttention.swift" "$SRC/TerminalJump.swift" \
+  "$DIR/usageline-tests.swift" "$SRC/ClaudeUsageViews.swift" "$SRC/ClaudeAccent+Color.swift" \
+  "$DIR/sec133-card-tests.swift" "$SRC/ClaudeCardShown.swift" "$SRC/ClaudeToolCard.swift" \
+  "$DIR/sec133-peer-tests.swift" \
+  "$DIR/sec133-hook-tests.swift" "$DIR/../ArisAgent/ArisHookRelay.swift" "$DIR/../ArisAgent/ArisHookMigration.swift" \
+  "$DIR/sec133-codex-tests.swift" "$DIR/../ArisAgent/ArisRiskPolicy+Secrets.swift" "$DIR/../ArisAgent/ArisShellLexer.swift" \
+  "$DIR/sec133b-red-tests.swift" "$DIR/sec133b-tests.swift"
 # Every line of text a confirm card is built with is drawn (seventh VM run, item 1), and the yes button's click hold is
 # drawn unlike a disabled button (item 3): real cards drawn offscreen, read back from their pixels.
 bash "$DIR/card-text-render/check.sh" || { echo "CARD TEXT RENDER FAILED"; exit 1; }

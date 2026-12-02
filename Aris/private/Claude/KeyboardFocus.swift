@@ -21,6 +21,8 @@ enum KeyboardFocus {
         static let n: UInt16 = 45
         static let escape: UInt16 = 53
         static let enter: UInt16 = 36
+        /// The number row's 1–4: a send card's recipient pick (jv-recipient).
+        static let digits: [UInt16: Int] = [18: 1, 19: 2, 20: 3, 21: 4]
     }
     /// Armed for an Aris card that waits for a yes or no (askUser): Y or N answers it without hovering or taking key
     /// focus. A session event tap sees each key before the front app and lets ArisCardKeys decide: Y and N only for a
@@ -195,6 +197,11 @@ enum KeyboardFocus {
             // The automatic check's stopped card: ↩ (its default) and esc are 하지 않기; Y and N as on any card below.
             if ArisController.shared.session.question?.stopped == true, [KeyCode.escape, KeyCode.enter].contains(event.keyCode) {
                 ArisController.shared.answerQuestion(false, source: .key)
+                return nil
+            }
+            // A send card asking who it goes to: 1–4 pick a row (never a yes), with the pointer on the card.
+            if let question = ArisController.shared.session.question, let digit = KeyCode.digits[event.keyCode],
+               ArisRecipientDesk.shared.key(digit, card: question.id) {
                 return nil
             }
             // Aris asking before its AI acts comes first: Y allows, N declines.

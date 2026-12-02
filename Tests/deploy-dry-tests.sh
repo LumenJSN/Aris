@@ -48,6 +48,8 @@ if [ -e "$STATE/fail-xcodebuild" ]; then echo "/src/Thing.swift:3:1: error: cann
 app="$derived/Build/Products/Release/Aris.app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources" "$app/Contents/XPCServices/ArisXPCHelper.xpc"
 printf '#!/bin/sh\nsleep 30\n' > "$app/Contents/MacOS/Aris"; chmod +x "$app/Contents/MacOS/Aris"
+# A build for one Mac architecture only: a real (thin) Mach-O in the XPC helper's place.
+[ -e "$STATE/thin-app" ] && { mkdir -p "$app/Contents/XPCServices/ArisXPCHelper.xpc/Contents/MacOS"; lipo /usr/bin/true -thin x86_64 -output "$app/Contents/XPCServices/ArisXPCHelper.xpc/Contents/MacOS/ArisXPCHelper"; }
 echo "new-build" > "$app/Contents/Resources/marker"
 [ -e "$STATE/unstamped-app" ] && commit=""
 cat > "$app/Contents/Info.plist" <<PLIST
@@ -252,6 +254,10 @@ fresh() {
   echo "MACOSX_DEPLOYMENT_TARGET = 14.0;" > "$src/Aris.xcodeproj/project.pbxproj"
   echo "<plist/>" > "$src/Aris/Aris.entitlements"
   echo "skillspector==1.0" > "$src/ArisSkills/runtime-requirements.txt"; echo "# skill" > "$src/ArisSkills/skill-creator/SKILL.md"
+  # The app's hook script: beside the scripts in the private layout (boring.notch/…), at the repository's root in the public one.
+  local hook_src="$SHIP/boring.notch/Aris/private/Claude/aris-claude-hook.sh"
+  [ -f "$hook_src" ] || hook_src="$SHIP/../Aris/private/Claude/aris-claude-hook.sh"
+  mkdir -p "$src/Aris/private/Claude"; cp -p "$hook_src" "$src/Aris/private/Claude/aris-claude-hook.sh"
   (cd "$src" && git init -q -b fork . && git add -A && git -c user.name=test -c user.email=test@example.invalid commit -q -m "first") >/dev/null 2>&1
   COMMIT="$(git -C "$src" rev-parse --short=8 HEAD)"
   APP="$T/Applications/Aris.app"
@@ -339,8 +345,8 @@ check "$([ -f "$APP/Contents/Resources/skills/runtime-requirements.txt" ] && [ -
 check "$([ ! -e "$ARIS/aris-agent" ] && [ -L "$ARIS/aris-tools" ] && [ ! -e "$ARIS/skills" ] && echo 0 || echo 1)" "deploy: nothing is copied into Aris's folder (no helper of its own, aris-tools stays a link)"
 check "$(has "$T/root/deploy-previous/Aris.previous/Contents/Resources/marker" "installed-before" && has "$T/root/deploy-previous/Aris.previous/Contents/MacOS/aris-agent" "old agent" && [ ! -e "$T/root/deploy-previous/agent" ] && echo 0 || echo 1)" \
   "deploy: the app that was installed is kept for a rollback, helper and all, as one bundle"
-check "$(yes has "$T/calls.log" "xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release -derivedDataPath $T/root/build-release CODE_SIGNING_ALLOWED=NO ARIS_COMMIT=$COMMIT build")" \
-  "deploy: xcodebuild is given the commit to stamp into the app"
+check "$(yes has "$T/calls.log" "xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release -destination generic/platform=macOS -derivedDataPath $T/root/build-release CODE_SIGNING_ALLOWED=NO ARIS_COMMIT=$COMMIT build")" \
+  "deploy: xcodebuild is given the commit to stamp into the app, for every Mac architecture"
 check "$([ "$(line_of "codesign --verify --deep --strict $STAGED")" -lt "$(line_of "osascript")" ] && echo 0 || echo 1)" \
   "deploy: the running app is quit only after the new one is signed and verified in staging"
 check "$([ "$(line_of "build-agent OUT=")" -lt "$(line_of "osascript")" ] && [ "$(line_of "launch-smoke")" -lt "$(line_of "osascript")" ] && echo 0 || echo 1)" \
@@ -528,6 +534,11 @@ fresh; touch "$T/state/unstamped-agent" "$T/state/unstamped-app"; run_in deploy.
 check "$([ "$RC" = 0 ] && has "$ERR" "aris-agent carries no commit stamp" && has "$ERR" "the app carries no commit stamp" && has "$ERR" "cannot be checked that the helper answering is the new one" && echo 0 || echo 1)" \
   "a source without the stamp code still deploys, with a warning for app and agent and for the check it cannot make"
 
+fresh; touch "$T/state/thin-app"; run_in deploy.sh
+check "$([ "$RC" != 0 ] && has "$ERR" "not every Mach-O in the app is x86_64 arm64" && has "$ERR" "XPCServices/ArisXPCHelper.xpc/Contents/MacOS/ArisXPCHelper: x86_64" && echo 0 || echo 1)" \
+  "a build missing a Mac architecture stops at assembly, naming the file and what it holds"
+check "$(untouched && never_quit && lacks "$T/calls.log" "codesign --force" && echo 0 || echo 1)" "a build missing an architecture: nothing is signed, the installed app is not replaced and Aris keeps running"
+
 fresh; echo "deploy-stage/Aris.app" > "$T/state/fail-sign"; run_in deploy.sh
 check "$([ "$RC" != 0 ] && echo 0 || echo 1)" "signing fails: exit is not 0 (deploy-3)"
 check "$(has "$ERR" "DEPLOY FAILED at step: 5/6" && has "$ERR" "codesign could not sign" && has "$ERR" "errSecInternalComponent" && echo 0 || echo 1)" "signing fails: the step, the reason and codesign's own error are shown"
@@ -649,7 +660,7 @@ fresh; echo "$TOKEN" > "$ARIS/claude-hook-token"; mkdir -p "$T/home/.codex"; run
 check "$([ "$RC" = 0 ] && lacks "$ERR" "Traceback" && echo 0 || echo 1)" "agent hooks, Codex only: no crash on the missing ~/.gemini"
 check "$(has "$T/home/.codex/config.toml" "codex_hooks = true" && has "$T/home/.codex/hooks.json" '"timeout": 5' && has "$T/home/.codex/hooks.json" "agent-hook.sh\\\" codex" && echo 0 || echo 1)" "agent hooks, Codex only: the hooks are written and Codex's hooks are switched on"
 check "$([ ! -e "$T/home/.gemini" ] && has "$OUT" "Gemini CLI is not installed" && echo 0 || echo 1)" "agent hooks, Codex only: Gemini is skipped by name and nothing of its is created"
-check "$([ "$(stat -f %Lp "$ARIS/agent-hook-headers")" = 600 ] && [ -x "$ARIS/agent-hook.sh" ] && echo 0 || echo 1)" "agent hooks: the token header file is 0600 and the hook script is installed"
+check "$([ ! -e "$ARIS/agent-hook-headers" ] && [ -x "$ARIS/agent-hook.sh" ] && has "$ARIS/agent-hook.sh" "--unix-socket" && echo 0 || echo 1)" "agent hooks: the hook script is installed (it speaks only to the hook socket) and no token header file is written (sec133 4)"
 run_py install-agent-hooks.py --apply
 check "$([ "$RC" = 0 ] && [ "$(grep -c "^same" "$OUT")" = 2 ] && [ "$(ls "$T/home/.codex" | grep -c bak)" = 0 ] && echo 0 || echo 1)" "agent hooks: running it again changes nothing and makes no backups"
 fresh; echo "$TOKEN" > "$ARIS/claude-hook-token"; mkdir -p "$T/home/.gemini"; run_py install-agent-hooks.py --apply
@@ -670,8 +681,8 @@ fi
 fresh; mkdir -p "$T/home/.claude"; run_py install-claude-hooks.py
 check "$([ "$RC" = 0 ] && lacks "$ERR" "Traceback" && has "$OUT" "Dry run" && [ ! -e "$T/home/.claude/settings.json" ] && echo 0 || echo 1)" "claude hooks, no settings.json yet: the dry run prints the plan and writes nothing (hooks-3)"
 run_py install-claude-hooks.py --apply
-check "$([ "$RC" = 0 ] && has "$T/home/.claude/settings.json" "http://127.0.0.1:23350/hook" && has "$OUT" "nothing to back up" && echo 0 || echo 1)" "claude hooks, no settings.json yet: --apply makes it with Aris's hooks"
-check "$([ "$(stat -f %Lp "$ARIS/claude-hook-token")" = 600 ] && [ -x "$ARIS/statusline.sh" ] && [ "$(ls "$T/home/.claude" | wc -l | tr -d ' ')" = 1 ] && echo 0 || echo 1)" "claude hooks: the token is 0600, the status line is installed, and no backup of a file that never existed"
+check "$([ "$RC" = 0 ] && has "$T/home/.claude/settings.json" "aris-claude-hook.sh" && lacks "$T/home/.claude/settings.json" "http://127.0.0.1:23350/hook" && has "$OUT" "nothing to back up" && echo 0 || echo 1)" "claude hooks, no settings.json yet: --apply makes it with Aris's command hooks (no http hook, sec133 4)"
+check "$([ "$(stat -f %Lp "$ARIS/claude-hook-token")" = 600 ] && [ -x "$ARIS/statusline.sh" ] && [ -x "$ARIS/aris-claude-hook.sh" ] && has "$ARIS/aris-claude-hook.sh" "--unix-socket" && [ "$(ls "$T/home/.claude" | wc -l | tr -d ' ')" = 1 ] && lacks "$T/home/.claude/settings.json" "$(cat "$ARIS/claude-hook-token")" && echo 0 || echo 1)" "claude hooks: the token is 0600 and not in settings.json, the status line and the hook script are installed, and no backup of a file that never existed"
 run_py install-claude-hooks.py --apply
 check "$([ "$RC" = 0 ] && has "$OUT" "Already installed" && echo 0 || echo 1)" "claude hooks: running it again changes nothing"
 fresh; mkdir -p "$T/home/.claude"; echo '{"model":"opus","statusLine":{"type":"command","command":"my-line"},"hooks":{"Stop":[{"hooks":[{"type":"command","command":"mine"}]}]}}' > "$T/home/.claude/settings.json"; run_py install-claude-hooks.py --apply
@@ -686,8 +697,9 @@ count_json() {
 import json, sys
 s = json.load(open(sys.argv[1]))
 URL = "http://127.0.0.1:23350/hook"
-ours = [(e, h) for e, gs in s.get("hooks", {}).items() for g in gs for h in g.get("hooks", []) if h.get("url") == URL]
-theirs = [(e, h) for e, gs in s.get("hooks", {}).items() for g in gs for h in g.get("hooks", []) if h.get("url") != URL]
+mine = lambda h: h.get("url") == URL or "aris-claude-hook.sh" in (h.get("command") or "")
+ours = [(e, h) for e, gs in s.get("hooks", {}).items() for g in gs for h in g.get("hooks", []) if mine(h)]
+theirs = [(e, h) for e, gs in s.get("hooks", {}).items() for g in gs for h in g.get("hooks", []) if not mine(h)]
 print(eval(sys.argv[2]))' "$1" "$2"
 }
 S="$T/home/.claude/settings.json"
@@ -704,12 +716,12 @@ sed "s/@TOKEN@/$TOKEN/g" "$DIR/fixtures/claude-settings-13-events.json" > "$S"
 THEIRS_BEFORE="$(count_json "$S" 'sorted((e, json.dumps(h, sort_keys=True)) for e, h in theirs)')"
 check "$([ "$(count_json "$S" 'len(ours)')" = 13 ] && [ "$(count_json "$S" 'len(theirs)')" = 4 ] && echo 0 || echo 1)" "claude hooks, the recorded older install: thirteen hooks of Aris's and four of other tools'"
 run_py install-claude-hooks.py
-check "$([ "$RC" = 0 ] && has "$OUT" "Dry run" && has "$OUT" '-            "timeout": 600,' && has "$OUT" '+            "timeout": 130,' && has "$OUT" '+            "timeout": 2,' && lacks "$OUT" "$TOKEN" && [ "$(count_json "$S" 'len(ours)')" = 13 ] && echo 0 || echo 1)" "claude hooks, older install: the dry run shows the new timeouts, never the token, and writes nothing"
+check "$([ "$RC" = 0 ] && has "$OUT" "Dry run" && has "$OUT" '-            "timeout": 600,' && has "$OUT" '+            "timeout": 130' && has "$OUT" '+            "timeout": 2' && lacks "$OUT" "$TOKEN" && [ "$(count_json "$S" 'len(ours)')" = 13 ] && echo 0 || echo 1)" "claude hooks, older install: the dry run shows the new timeouts, never the token, and writes nothing"
 run_py install-claude-hooks.py --apply
 check "$([ "$RC" = 0 ] && [ "$(count_json "$S" 'len(ours)')" = 11 ] && [ "$(count_json "$S" 'sorted(set(h["timeout"] for e, h in ours if e != "PermissionRequest"))')" = "[2]" ] && [ "$(count_json "$S" '[h["timeout"] for e, h in ours if e == "PermissionRequest"]')" = "[130]" ] && echo 0 || echo 1)" "claude hooks, older install: Aris's hooks become the eleven, with today's timeouts"
 check "$([ "$(count_json "$S" 'sorted((e, json.dumps(h, sort_keys=True)) for e, h in theirs)')" = "$THEIRS_BEFORE" ] && echo 0 || echo 1)" "claude hooks, older install: every hook of another tool is exactly as it was (its own timeout too)"
 check "$([ "$(count_json "$S" '"SubagentStart" in s["hooks"]')" = "False" ] && [ "$(count_json "$S" '[[h.get("command") for h in g["hooks"]] for g in s["hooks"]["SubagentStop"]]')" = "[['other-tool subagent-done']]" ] && echo 0 || echo 1)" "claude hooks, older install: Aris's hook leaves SubagentStart (the event goes with it) and SubagentStop, where the other tool's hook stays in its group"
-check "$([ "$(count_json "$S" '[len(g["hooks"]) for g in s["hooks"]["PreToolUse"]]')" = "[1, 1, 1]" ] && [ "$(count_json "$S" 's["model"] + " " + s["statusLine"]["command"]')" = "opus my-own-line" ] && [ "$(count_json "$S" 'all(h["headers"]["X-Aris-Token"] == "'"$TOKEN"'" for e, h in ours)')" = "True" ] && echo 0 || echo 1)" "claude hooks, older install: the groups, the model, the user's status line and the token are as they were"
+check "$([ "$(count_json "$S" '[len(g["hooks"]) for g in s["hooks"]["PreToolUse"]]')" = "[1, 1, 1]" ] && [ "$(count_json "$S" 's["model"] + " " + s["statusLine"]["command"]')" = "opus my-own-line" ] && [ "$(count_json "$S" 'all(h["type"] == "command" and "headers" not in h for e, h in ours)')" = "True" ] && lacks "$S" "$TOKEN" && echo 0 || echo 1)" "claude hooks, older install: the groups, the model and the user's status line are as they were; Aris's http hooks are command hooks now, the token gone from settings.json (sec133 4)"
 check "$([ "$(ls "$T/home/.claude" | grep -c pre-notch-claude)" = 1 ] && has "$OUT" "Written. Backup:" && echo 0 || echo 1)" "claude hooks, older install: the file as it was is kept beside it"
 run_py install-claude-hooks.py --apply
 check "$([ "$RC" = 0 ] && has "$OUT" "Already installed" && [ "$(ls "$T/home/.claude" | grep -c pre-notch-claude)" = 1 ] && echo 0 || echo 1)" "claude hooks, older install: running it again changes nothing"
@@ -717,7 +729,7 @@ check "$([ "$RC" = 0 ] && has "$OUT" "Already installed" && [ "$(ls "$T/home/.cl
 fresh; S="$T/home/.claude/settings.json"; mkdir -p "$T/home/.claude"; echo "$TOKEN" > "$ARIS/claude-hook-token"
 printf '{"hooks":{"Stop":[{"matcher":"","hooks":[{"type":"http","url":"http://127.0.0.1:23350/hook","timeout":45,"headers":{"X-Boring-Notch-Token":"%s"}}]}],"SubagentStart":[{"matcher":"","hooks":[{"type":"http","url":"http://127.0.0.1:23350/hook","timeout":5}]},{"hooks":[{"type":"http","url":"http://127.0.0.1:9/elsewhere","timeout":3}]}]}}' "$TOKEN" > "$S"
 run_py install-claude-hooks.py --apply
-check "$([ "$RC" = 0 ] && [ "$(count_json "$S" 'len(ours)')" = 11 ] && [ "$(count_json "$S" '[(h["timeout"], sorted(h["headers"])[0:1], "X-Boring-Notch-Token" in h["headers"]) for e, h in ours if e == "Stop"]')" = "[(2, ['X-Aris-Token'], False)]" ] && [ "$(count_json "$S" '[(e, h["url"], h["timeout"]) for e, h in theirs]')" = "[('SubagentStart', 'http://127.0.0.1:9/elsewhere', 3)]" ] && echo 0 || echo 1)" "claude hooks, an install from before the rename: its one hook is brought up to date in place, the rest added, and another server's hook on a retired event stays"
+check "$([ "$RC" = 0 ] && [ "$(count_json "$S" 'len(ours)')" = 11 ] && [ "$(count_json "$S" '[(h["timeout"], h["type"], "headers" in h) for e, h in ours if e == "Stop"]')" = "[(2, 'command', False)]" ] && [ "$(count_json "$S" '[(e, h["url"], h["timeout"]) for e, h in theirs]')" = "[('SubagentStart', 'http://127.0.0.1:9/elsewhere', 3)]" ] && echo 0 || echo 1)" "claude hooks, an install from before the rename: its one hook is brought up to date in place, the rest added, and another server's hook on a retired event stays"
 
 echo "# status line (hooks-3)"
 fresh

@@ -17,7 +17,8 @@ enum ArisFleetGrantApply {
         guard allow, !card.stopped, let grant = card.fleetGrant,
               let approval = store.approvals.first(where: { $0.sessionId == grant.session && $0.fleetFingerprint == grant.fingerprint }),
               case .tool = approval.kind else { return false }
-        store.decide(approval.id, .allow)
+        // The owner's card showed this request whole (ArisFleetPermission.shown, its fingerprint the card's).
+        store.decide(approval.id, .allow, shownWhole: true)
         return true
     }
 }

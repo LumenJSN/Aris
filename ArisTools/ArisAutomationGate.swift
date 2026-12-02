@@ -49,7 +49,7 @@ func automationState(_ bundleId: String, start: Bool = true) -> ArisPermissionSt
 
 /// Asks the Aris app whether `feature` may go ahead (it says the line first); nil when the app didn't answer.
 func askPermission(feature: String) -> [String: Any]? {
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23350/aris/permission") else { return nil }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23350/aris/permission"), ArisOrigin.tokenMayGo(to: url) else { return nil }
     var request = URLRequest(url: url, timeoutInterval: 10)
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")

@@ -649,8 +649,8 @@ private func fixDeskVisionTests() {
     let fourth = FixTurn("TextEdit에서 저장 눌러 줘", brain: .api)
     api.queue([("see", canvas), ("click", fixSent), ("see", canvas)])
     _ = api.run(["click-at", "--app", "TextEdit", "--target", "저장"], turn: fourth)
-    check(api.vision.asked == [.api] && fourth.cards.count == 1 && api.calls.contains { $0.hasPrefix("click --on elem_1") },
-          "desk-9: click-at asks the turn's own brain to look, after one card: \(api.vision.asked) \(api.calls)")
+    check(api.vision.asked == [.api] && fourth.cards.count == 2 && api.calls.contains { $0.hasPrefix("click --on elem_1") },
+          "desk-9: click-at asks the turn's own brain to look, after its card (and the picked control's own card, sec133 p2 26): \(api.vision.asked) \(api.calls)")
     // A window with nothing for accessibility: the hint offers click-at only when a brain can look.
     let poor = fixSee(title: "Canvas", elements: [fixElement(1, "staticText", "그림판")])
     blind.queue([("see", poor)])

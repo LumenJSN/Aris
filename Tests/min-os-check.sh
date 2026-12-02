@@ -8,9 +8,14 @@ NEWER="FoundationModels Translation"
 version() { echo "$1" | awk -F. '{ printf "%d%03d%03d", $1, $2, $3 }'; }
 status=0
 for bin in "$@"; do
-  minos="$(vtool -show-build "$bin" 2>/dev/null | awk '/minos/ {print $2; exit}')"
-  if [ -z "$minos" ]; then echo "min-os: $bin has no build version"; status=1; continue; fi
-  if [ "$(version "$minos")" -gt "$(version "$MIN")" ]; then echo "min-os: $(basename "$bin") needs macOS $minos, above $MIN"; status=1; fi
+  # A universal file has one build version per architecture: every one of them must be at most MIN.
+  all="$(vtool -show-build "$bin" 2>/dev/null | awk '/minos/ {print $2}')"
+  if [ -z "$all" ]; then echo "min-os: $bin has no build version"; status=1; continue; fi
+  minos=""
+  for v in $all; do
+    if [ "$(version "$v")" -gt "$(version "$MIN")" ]; then echo "min-os: $(basename "$bin") needs macOS $v, above $MIN"; status=1; fi
+    if [ -z "$minos" ] || [ "$(version "$v")" -gt "$(version "$minos")" ]; then minos="$v"; fi
+  done
   for framework in $NEWER; do
     # A strong load of a newer framework (LC_LOAD_DYLIB, not LC_LOAD_WEAK_DYLIB) kills the process on an older macOS.
     if otool -l "$bin" | awk -v f="$framework" '/cmd LC_LOAD_DYLIB$/ {strong=1; next} /cmd / {strong=0} strong && $0 ~ "/" f ".framework/" {found=1} END {exit !found}'; then

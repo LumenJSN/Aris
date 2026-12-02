@@ -20,7 +20,7 @@ func engineKeys(_ keys: [String], times: Int, bundle: String?) -> (ok: Bool, lin
     case .turn(let turn): asked["turn"] = turn
     case .held(let id): asked["held"] = id
     }
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-keys") else { return (false, "Aris's agent isn't set up (no token)") }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-keys"), ArisOrigin.tokenMayGo(to: url) else { return (false, "Aris's agent isn't set up (no token)") }
     // The lock's wait, a job's wait for a gap, and a little more.
     let wait: TimeInterval = 150
     var request = URLRequest(url: url, timeoutInterval: wait)

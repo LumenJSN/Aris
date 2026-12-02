@@ -168,6 +168,15 @@ ArisUsageScanner.shared.kick()
 
 // The shared secret, made here when none exists (the agent owns ~/.config/aris; the app and the hooks read the same file).
 if ClaudeHookToken.createIfMissing() { try? FileHandle.standardError.write(contentsOf: Data("aris-agent: made a new token file\n".utf8)) }
+// The coding agents' hooks reach the notch only through the socket in Aris's folder, passed on to the app's hook server
+// only when the Aris app is the one listening (ArisHookRelay); hooks installed before it are taken off the open port
+// first (ArisHookMigration). Security review 2026-11-29, finding 4.
+if let home = ArisHookRelay.home {
+    for line in ArisHookMigration.run(home: home, resources: ArisHookMigration.appResources(program: ArisOrigin.program(of: getpid()) ?? "")) {
+        try? FileHandle.standardError.write(contentsOf: Data("aris-agent: \(line)\n".utf8))
+    }
+}
+ArisHookRelay.start()
 // The HTTP caches earlier builds of the helper and of aris-tools wrote (they used the shared session; tenth VM run,
 // item 1): removed at each start; said only when something was there, as a count.
 do {
@@ -547,17 +556,23 @@ func handle(_ request: HTTPRequest, on connection: NWConnection) {
     switch request.path {
     case "/ask":
         guard let text = object["text"] as? String, !text.isEmpty else { return respond(connection, "400 Bad Request", Data()) }
+        // Who asked: checked once, while the connection is open. Only the Aris app itself starts a turn (security review
+        // 2026-12-01, finding 3): any other token holder is refused before anything of the turn happens.
+        let peerFailure = ArisPeer.failure(pid: (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started: object["started"] as? Double,
+                                           remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue, requesterPort: nil,
+                                           strict: ArisPeer.isStrict("/ask"))
+        if ArisAskAdmission.refusesCaller(peerFailure) {
+            ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (\(peerFailure?.rawValue ?? ""))", "question": "ask"]), key: "ask")
+            return respond(connection, "403 Forbidden", Data("{}".utf8))
+        }
         ArisTurnArrivals.shared.received(connection)
         // Too long: said as that (413, with the limit), never as a request the helper didn't take.
         guard ArisMemoryText.ownWords(text).count <= maxText, text.count <= maxText + maxAttachedText else {
             return respond(connection, "413 Payload Too Large", (try? JSONSerialization.data(withJSONObject: ["error": "too long", "limit": maxText])) ?? Data())
         }
-        // Screen images: only from the Aris app itself (any token holder can /ask), never on a background task, and every
-        // one checked before anything else happens (any problem refuses the turn, nothing half used).
+        // Screen images: never on a background task, and every one checked before anything else happens (any problem
+        // refuses the turn, nothing half used).
         let offered = object["images"].map { !($0 is NSNull) && ($0 as? [Any])?.isEmpty != true } ?? false
-        // Who asked: checked once, while the connection is open. Anything but the Aris app itself is outside text.
-        let peerFailure = ArisPeer.failure(pid: (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started: object["started"] as? Double,
-                                           remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue, requesterPort: nil)
         // The app's experimental switches, before anything reads them for this turn (ArisHelperSwitches).
         ArisSwitchEffects.take(object, fromApp: peerFailure == nil) { ArisAgentRunner.retire(brain: $0) }
         // Who spoke it (the app's owner-voice verdict), for Core 2's trust gate with the turn's words (ArisTurnVoices).
@@ -856,7 +871,7 @@ func handleAsk(_ object: [String: Any], text: String, peerFailure: ArisPeer.Fail
         // Checked now, while the caller's connection is open: only the app's own turn can vouch (any token holder can /ask).
         let fromApp = mainTurn && peerFailure == nil && ArisPeer.isApp(pid: (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started: object["started"] as? Double,
                                                  remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue,
-                                                 requesterPort: nil)
+                                                 requesterPort: nil, strict: ArisPeer.isStrict("/ask"))
         // The user's own words of a clean turn teach memory once it's answered (ArisMemoryLearning); nothing else ever does.
         let clean = ArisMemoryLearning.mayLearn(fromApp: fromApp, task: false, untrusted: untrusted, outsideConversation: sawOutside, screenSeen: sawScreen,
                                                 handsFree: handsFree, images: !images.isEmpty, screenText: screen != nil, tainted: false)
@@ -1036,6 +1051,8 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
         // The owner's ②A: what they changed on the card, and the card's text as finally shown (both checked below).
         guard let edits = ArisCardEdit.edits(from: object["edits"]) else { return respond(connection, "400 Bad Request", Data()) }
         let shown = object["shown"] as? String
+        // jv-recipient: who the user settled on the card's recipient check (checked against the card below, used once).
+        let recipient = allow ? ArisRecipientAttest.parse(object["recipient"]) : nil
         // The app closed the card at its limit, the user never answered: told apart from their no (QA live on 827cfdb4).
         let unanswered = !allow && object["unanswered"] as? Bool == true
         // This card's line in the ledger is the gate's own, never a second "app card" one (ArisCardLedger).
@@ -1052,13 +1069,14 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
             }
         }
         if let failure = ArisPeer.failure(pid: pid, started: started, remotePort: ArisTeammateDesk.remotePort(of: connection),
-                                          agentPort: port.rawValue, requesterPort: nil) {
+                                          agentPort: port.rawValue, requesterPort: nil, strict: ArisPeer.isStrict("/confirm")) {
             ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (\(failure.rawValue))", "question": id]), key: "confirm")
             return respond(connection, "403 Forbidden", Data("{}".utf8))
         }
         // An external-service card (ArisMCPCards), from any brain's turn: only for the card as made, with the user's changes.
         if ArisMCPCards.owns(id) {
-            switch ArisMCPCards.shared.decide(id, allow: allow, detail: detail, full: full, edits: edits, shown: shown, unanswered: unanswered) {
+            switch ArisMCPCards.shared.decide(id, allow: allow, detail: detail, full: full, edits: edits, shown: shown, unanswered: unanswered,
+                                              recipient: recipient) {
             case .decided: return respond(connection, "200 OK", Data("{}".utf8))
             case .refused:
                 ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (the card shown isn't the card made)", "question": id]), key: "confirm")
@@ -1073,7 +1091,13 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
                                        key: "confirm")
             return respond(connection, "403 Forbidden", Data("{}".utf8))
         }
+        if allow, !unanswered, let recipient {
+            let field = ArisAgentRunner.shownFields(id).first { $0.key == recipient.key && $0.role == .recipient && !$0.fixed }
+            ArisRecipientPicks.shared.noteIfFits(recipient, value: field?.value, edit: edits[recipient.key])
+        }
         let waiting = ArisAgentRunner.decide(id, allow: allow, edits: allow ? edits : [:], unanswered: unanswered)
+        // Nobody took it: the pick it noted goes too.
+        if !waiting, let recipient, let edit = edits[recipient.key] { _ = ArisRecipientPicks.shared.take(key: recipient.key, from: recipient.query, to: edit) }
         respond(connection, waiting ? "200 OK" : "404 Not Found", Data("{}".utf8))
     case "/api-brains":
         guard isAppItself(object, on: connection, question: "api-brains") else { return }
@@ -1247,9 +1271,10 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
             respond(connection, "400 Bad Request", Data())
         }
     case "/warm":
-        // The chosen brain's runners (another's only with 다른 AI로 넘기기 on while the chosen one is out).
-        let fromApp = ArisPeer.failure(pid: (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started: object["started"] as? Double,
-                                       remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue, requesterPort: nil) == nil
+        // The chosen brain's runners (another's only with 다른 AI로 넘기기 on while the chosen one is out). Only the app
+        // itself starts brain processes (security review 2026-12-01, finding 3).
+        guard isAppItself(object, on: connection, question: "warm") else { return }
+        let fromApp = true
         // The app's experimental switches first: the runners warmed here start with the driver they choose.
         ArisSwitchEffects.take(object, fromApp: fromApp) { ArisAgentRunner.retire(brain: $0) }
         let brain = brainHealth.brain(for: ArisBrain.named(object["brain"] as? String), fallback: ArisBrainFallback.allowed(object, fromApp: fromApp))
@@ -1320,7 +1345,7 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
             // the agent's 409 made, echoed exactly, once.
             let pid = (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started = object["started"] as? Double
             if let failure = ArisPeer.failure(pid: pid, started: started, remotePort: ArisTeammateDesk.remotePort(of: connection),
-                                              agentPort: port.rawValue, requesterPort: nil) {
+                                              agentPort: port.rawValue, requesterPort: nil, strict: ArisPeer.isStrict("/undo")) {
                 ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (\(failure.rawValue))", "question": "undo"]), key: "undo")
                 return respond(connection, "403 Forbidden", Data("{}".utf8))
             }
@@ -1542,12 +1567,14 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
             queue.async { respond(connection, "200 OK", body) }
         }
     case "/teammate":
+        // A Claude Code job is started for the app itself only (security review 2026-12-01, finding 3).
+        guard isAppItself(object, on: connection, question: "teammate") else { return }
         ArisTeammateDesk.shared.handle(object, on: connection)
     case "/teammates":
         // As /confirm: only the Aris app itself reads or changes the list (a model's shell holds the token too).
         let pid = (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started = object["started"] as? Double
         let failure = ArisPeer.failure(pid: pid, started: started, remotePort: ArisTeammateDesk.remotePort(of: connection),
-                                       agentPort: port.rawValue, requesterPort: nil)
+                                       agentPort: port.rawValue, requesterPort: nil, strict: ArisPeer.isStrict("/teammates"))
         if let failure {
             ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (\(failure.rawValue))", "question": "teammates"]), key: "teammates")
         }
@@ -1620,7 +1647,8 @@ func handleOther(_ request: HTTPRequest, object: [String: Any], on connection: N
         // line, to tell a helper that went away (another process now, or none) from an AI that did not answer.
         // The app sends its experimental switches with every /health (ArisHelperSwitches): taken from the app itself only.
         let healthFromApp = ArisPeer.failure(pid: (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started: object["started"] as? Double,
-                                             remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue, requesterPort: nil) == nil
+                                             remotePort: ArisTeammateDesk.remotePort(of: connection), agentPort: port.rawValue, requesterPort: nil,
+                                             strict: ArisPeer.isStrict("/health")) == nil
         ArisSwitchEffects.take(object, fromApp: healthFromApp) { ArisAgentRunner.retire(brain: $0) }
         let own = ProcessInfo.processInfo.processIdentifier
         var who: [String: Any] = ["pid": Int(own), "started": ArisProcessStart.of(pid: own) ?? 0]
@@ -1661,8 +1689,9 @@ func respondWithCard(_ connection: NWConnection, arguments: [String], timeout: T
 
 func isAppItself(_ object: [String: Any], on connection: NWConnection, question: String) -> Bool {
     let pid = (object["pid"] as? Int).flatMap { Int32(exactly: $0) }, started = object["started"] as? Double
+    // The routes that answer or loosen a card or gate know the app by its signature alone (ArisPeer.strictRoutes).
     guard let failure = ArisPeer.failure(pid: pid, started: started, remotePort: ArisTeammateDesk.remotePort(of: connection),
-                                         agentPort: port.rawValue, requesterPort: nil) else { return true }
+                                         agentPort: port.rawValue, requesterPort: nil, strict: ArisPeer.isStrict(question)) else { return true }
     ArisAgentRunner.writeAudit(ArisAgentRunner.auditJSON(["answer": "refused (\(failure.rawValue))", "question": question]), key: question)
     respond(connection, "403 Forbidden", Data("{}".utf8))
     return false
@@ -1716,7 +1745,7 @@ ArisAgentPrompt.gptInstalled = { ArisReadJudge.executable(.codex) != nil }
 // Canvas is named to a brain only once it is set up; Codex gets Notion only with Aris's login (ArisConnectedServices).
 ArisAgentPrompt.canvasSetUp = { ArisCanvasSetup.isSetUp(folder: ArisAgentRunner.directory.deletingLastPathComponent()) }
 ArisNotionLink.warm()
-// The login shell's PATH is asked for now, in the background: no lookup waits on it (ArisLoginPath).
+// The user's PATH folders are read now, from files: no shell is started for them (ArisLoginPath).
 ArisLoginPath.warm()
 
 // The sealed Claude's working folders an earlier run left (each is removed with its process).

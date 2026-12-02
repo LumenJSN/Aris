@@ -171,6 +171,8 @@ final class ArisAppDelegate: NSObject, NSApplicationDelegate {
     /// The user's subsystems, in their order.
     private func startSubsystems() {
         ClaudeHookServer.shared.start()
+        // Claude Code's old http hooks (the token posted to the port) become command hooks on the socket (finding 4).
+        ClaudeConnect.migrateQuietly()
         ClaudeHotKey.register()
         ArisHotKey.register()
         ArisKeyTaps.startWhenAllowed()

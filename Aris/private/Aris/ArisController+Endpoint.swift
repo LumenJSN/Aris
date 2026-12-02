@@ -207,7 +207,7 @@ extension ArisController {
             && !text.contains("팀원") && text.range(of: #"(?i)\bteammate\b"#, options: .regularExpression) == nil
             && ArisTeamMaking.parse(text) == nil && ArisTeamRouting.directJob(text, teammates: team.teammates) == nil
             && ArisMemoryImportWords.asked(text) == nil && !ArisHandoff.isHandoff(text)
-            && !ArisDeixis.refersToScreen(text) && !ArisDeixis.refersToClipboard(text)
+            && !ArisDeixis.refersToScreen(text) && !ArisDeixis.refersToClipboard(text) && !ArisDeixis.replacesNamedText(text)
         let afterQuestion = ArisFollowUp.asksSomething(history.last?.reply ?? "")
         let heardWithoutKey = followingUp || turnByWakeWord
         return ArisSpeculationGate.block(ArisSpeculationGate.Turn(

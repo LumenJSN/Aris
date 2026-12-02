@@ -129,6 +129,19 @@ enum ArisDesktopBatch {
         return selectsAllWords(request) && ArisDesktopErase.writesNewText(request)
     }
 
+    /// The user's words name all of the field's text as what a set-value replaces (eighteenth VM run, R1s: "make its whole
+    /// text 'value eighteen'" was refused, its words having no erase or replace verb): asksToReplaceAll's words, or words
+    /// that name the whole text with any verb ("whole text", "entire text", "all the text", "everything in it", "전부",
+    /// "전체", "모두"). A part named ("이거 '체리'로 바꿔 줘", "replace banana with cherry", "change this word") is not. Only
+    /// the set-value over a document is held to these; a type on a bare caret keeps asksToReplaceAll.
+    static func namesAllText(_ request: String) -> Bool {
+        if asksToReplaceAll(request) { return true }
+        let english = #"(?i)\b(whole|entire)\s+(text|document|doc|content|contents|note|page|field)\b"#
+            + #"|\ball\s+(of\s+)?(the\s+|its\s+|this\s+)?(text|content|contents|writing)\b|\beverything\s+(in|inside|on)\s+(it|here|there|this|the)\b"#
+        let korean = #"(?<![가-힣])(전부|전체|모두)"#
+        return request.range(of: english, options: .regularExpression) != nil || request.range(of: korean, options: .regularExpression) != nil
+    }
+
     /// The user's words select everything: "전체 선택", "모두 선택", "select all", "select everything", "cmd+a".
     static func selectsAllWords(_ request: String) -> Bool {
         let korean = #"(전체|모두|전부)\s*선택"#

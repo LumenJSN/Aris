@@ -15,6 +15,8 @@ struct ArisFaceStageView: View {
     @Environment(\.arisSettingsArt) private var art
     @Environment(\.arisPalette) private var palette
     @Environment(\.arisSettingsStill) private var still
+    /// The window is on screen: 자동, the bars and the shimmer stop while it is closed, minimised or covered.
+    @Environment(\.arisSettingsShown) private var shown
     @AppStorage(ArisFace.key, store: ArisFace.store) private var arisFace = ""
     @State private var pin = ArisFaceStage.Pin.auto
     @State private var tick = 0
@@ -51,7 +53,7 @@ struct ArisFaceStageView: View {
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color(arisHex: 0xdfe2e8, palette.dark ? 0.07 : 0), lineWidth: 1))
         .shadow(color: .black.opacity(palette.dark ? 0 : 0.2), radius: 3, y: 1)
-        .task(id: pin) { await cycle() }
+        .task(id: "\(pin.rawValue)|\(shown)") { await cycle() }
         .onChange(of: mode) { _, _ in hopOnce() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(ArisTeamCopy.faceStageLabel(ArisFaceStage.caption(mode)))
@@ -66,7 +68,7 @@ struct ArisFaceStageView: View {
         let shape = UnevenRoundedRectangle(bottomLeadingRadius: radius, bottomTrailingRadius: radius, style: .continuous)
         return shape.fill(.black)
             .overlay(alignment: .trailing) {
-                ArisFaceStageBars(on: listening && !reduced && !still).padding(.trailing, 14).opacity(listening ? 1 : 0)
+                ArisFaceStageBars(on: listening && ArisSettingsClocks.run(shown: shown, still: still, reduced: reduced)).padding(.trailing, 14).opacity(listening ? 1 : 0)
                     .animation(.easeOut(duration: 0.18).delay(listening ? 0.16 : 0), value: listening)
             }
             .overlay(shape.stroke(Color(red: 235 / 255, green: 245 / 255, blue: 1).opacity(listening ? 0.22 : 0), lineWidth: 0.9))
@@ -114,8 +116,10 @@ struct ArisFaceStageView: View {
 
     // MARK: motion
 
-    /// 자동 steps every 2.2 s while the page shows (and not at all under 모션 줄이기); a pin holds its mode.
+    /// 자동 steps every 2.2 s while the page shows (and not at all under 모션 줄이기); a pin holds its mode. While the
+    /// window is closed, minimised or covered it holds where it is, and starts again when the window shows.
     private func cycle() async {
+        guard shown else { return }
         tick = 0
         guard pin == .auto, !still, !reduced else { return }
         while !Task.isCancelled {
@@ -163,6 +167,7 @@ private struct ArisFaceStageBars: View {
 /// The working pill under the notch: 210 × 30, r15, the dictation pill's dark glass; its line shimmering (a 2.4 s sweep;
 /// still at .78 under 모션 줄이기). In on the open curve, out on the close one.
 private struct ArisFaceStagePill: View {
+    @Environment(\.arisSettingsShown) private var shown
     let working: Bool
     let reduced: Bool
 
@@ -188,7 +193,7 @@ private struct ArisFaceStagePill: View {
         if reduced || !working {
             text.foregroundStyle(.white.opacity(0.78))
         } else {
-            TimelineView(.animation) { context in
+            TimelineView(.animation(paused: !shown)) { context in
                 // 0 → 1 over the first half of 2.4 s, then held: the light crosses once a cycle, as the mockup's sweep.
                 let t = context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2.4) / 1.2
                 let head = min(1, t) * 1.6 - 0.3

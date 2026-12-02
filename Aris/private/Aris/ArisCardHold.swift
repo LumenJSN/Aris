@@ -44,6 +44,11 @@ struct ArisCardHold: Equatable {
     private(set) var awaitsDraw = false
     /// When the mouse last went down in the card's window (system uptime); nil: none seen.
     private(set) var pressedAt: Double?
+    /// That press came from the hardware (not posted by a process).
+    private(set) var pressHardware = false
+    /// When the mouse last came up, and whether from the hardware.
+    private(set) var releasedAt: Double?
+    private(set) var releaseHardware = false
 
     /// A frame that differs by no more than this (points) is the same place: layout rounds.
     static let slack: CGFloat = 0.5
@@ -140,12 +145,34 @@ struct ArisCardHold: Equatable {
         return pressedAt - since >= Self.hold
     }
 
-    /// The mouse went down in the card's window at `now`.
-    func pressed(at now: Double) -> ArisCardHold {
+    /// The mouse went down in the card's window at `now`; `hardware`: from the hardware, not posted by a process.
+    func pressed(at now: Double, hardware: Bool = false) -> ArisCardHold {
         guard card != nil else { return self }
         var next = self
         next.pressedAt = now
+        next.pressHardware = hardware
         return next
+    }
+
+    /// The mouse came up at `now`.
+    func released(at now: Double, hardware: Bool = false) -> ArisCardHold {
+        guard card != nil else { return self }
+        var next = self
+        next.releasedAt = now
+        next.releaseHardware = hardware
+        return next
+    }
+
+    /// The longest between the mouse coming up and its click being handled (a button's action runs at the release).
+    static let releaseSpan: Double = 1.0
+
+    /// Whether the click giving card `id` a yes at `now` was the owner's own (security review 2026-12-01, finding 17): the
+    /// mouse went down and came up from the hardware since the card was put up, the release just now. A click another
+    /// process posted, or a press with no mouse at all (an accessibility press), gives no yes; the Y key still does.
+    func clickIsOwners(card id: String, at now: Double) -> Bool {
+        guard id == card, pressHardware, releaseHardware, let pressedAt, let releasedAt, pressedAt <= releasedAt, releasedAt <= now,
+              now - releasedAt <= Self.releaseSpan else { return false }
+        return true
     }
 
     /// When the button starts to be drawn ready (`wake` before the hold is over).
@@ -154,6 +181,9 @@ struct ArisCardHold: Equatable {
     private func keepingPress(_ next: ArisCardHold) -> ArisCardHold {
         var kept = next
         kept.pressedAt = pressedAt
+        kept.pressHardware = pressHardware
+        kept.releasedAt = releasedAt
+        kept.releaseHardware = releaseHardware
         return kept
     }
 

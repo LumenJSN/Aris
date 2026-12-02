@@ -25,9 +25,12 @@
 //     brain's own taint was none when it ended, AND every step is a call whose answer carries nothing anyone else
 //     wrote (Aris's strict list: ArisWorkSteps.bringsNothingIn). Anything else is marked with its taint.
 //  2. What a turn teaches does not depend on that taint: any conversation turn the user asked from the app, on any brain,
-//     clean or not, feeds lessons and may be offered to a later turn (ArisWorkTaintRule.teaches). Not a job (its
-//     prompt was written by a model), not a hands-free turn (the hands-free rules keep memory out of those), not
-//     another caller's turn. The store refuses a lesson whose evidence isn't all such turns.
+//     clean or not, is kept and feeds lessons (ArisWorkTaintRule.teaches). Not a job (its prompt was written by a
+//     model), not a hands-free turn (the hands-free rules keep memory out of those), not another caller's turn. The
+//     store refuses a lesson whose evidence isn't all such turns. But only what is clean is offered to a later turn as
+//     Aris's own record (security review 2026-12-01, finding 28: a tainted turn's arguments, a page's choice, came back
+//     in a clean turn's worked-before block): a tainted episode, or a lesson resting on one, never goes into the block,
+//     and the plain `recall` shows neither (`recall --tainted` does, as outside text).
 //  3. A lesson that rests on any episode whose turn read outside content (the web, mail, a file, the screen, a
 //     calendar, a tool's output) carries that mark (ArisWorkLesson.outside): Settings › 기억 shows it ("바깥 글을 본
 //     대화에서 배움") beside its 지우기, so the user sees where it came from and can remove it.
@@ -263,8 +266,8 @@ enum ArisWorkTaintRule {
     /// Whether an episode may be evidence for a lesson: a conversation turn that may teach, with its steps still kept.
     static func feedsLessons(_ episode: ArisWorkEpisode) -> Bool { episode.teaches && episode.kind == .turn && !episode.compacted }
 
-    /// Whether an episode may be put into a later turn's context by Aris itself: the same rule.
-    static func offeredToTurns(_ episode: ArisWorkEpisode) -> Bool { feedsLessons(episode) }
+    /// Whether an episode may be put into a later turn's context by Aris itself: one that may teach, and clean (finding 28).
+    static func offeredToTurns(_ episode: ArisWorkEpisode) -> Bool { feedsLessons(episode) && episode.clean }
 
     /// Whether a lesson resting on these episodes carries the outside mark: any of them read outside content.
     static func outside(_ episodes: [ArisWorkEpisode]) -> Bool { episodes.contains { !$0.clean } }

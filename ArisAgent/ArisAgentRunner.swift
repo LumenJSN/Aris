@@ -56,6 +56,11 @@ final class ArisAgentRunner {
 
     /// The user's yes or no to a question (its id as the app got it), with what the user changed on the card. False when
     /// nobody is waiting for it.
+    /// The fields of the card `id` as the agent made it (empty when it has none, or isn't one of the runners').
+    static func shownFields(_ id: String) -> [ArisCardField] {
+        registry.withLock { cards[id]?.fields ?? [] }
+    }
+
     static func decide(_ id: String, allow: Bool, edits: [String: String] = [:], unanswered: Bool = false) -> Bool {
         expireParked()
         if ArisRecoveredCards.shared.answer(id, allow: allow && !unanswered) { return true }
@@ -357,10 +362,10 @@ final class ArisAgentRunner {
             api.scopes = scopes
             return api
         case .antigravity:
-            // Sealed (hands-free, or a conversation that read the user's private data): no tools, Aris runs things for it.
+            // Sealed (every conversation's agy, hands-free or not; a job Aris sealed): no tools, Aris runs things for it.
             // A teammate whose scopes aren't all on: sealed too (H1), whatever the caller planned.
             let scoped = scopes.map { !ArisTeammateScope.isAll($0) } ?? false
-            let restricted = sealed || handsFree || scoped
+            let restricted = ArisAgyRelay.restricted(sealed: sealed, handsFree: handsFree, scoped: scoped, task: task)
             return ArisAntigravityDriver(model: model, instructions: restricted ? ArisAgentPrompt.sealedAgy(tools: toolsPath, handsFree: handsFree, task: task,
                                                                                                          scoped: scoped)
                                                                    : ArisAgentPrompt.system(tools: toolsPath, task: task, relay: true),
@@ -2076,12 +2081,16 @@ final class ArisAgentRunner {
         guard let edited = base.applying(edits) else {
             return refuseEdit(call, question: question, why: "고친 내용을 그대로 쓸 수 없어서 하지 않았어요.")
         }
+        // The recipient the owner picked on this card's recipient check (POST /confirm noted it): no new recipient to ask about,
+        // and what runs is exactly that handle (jv-recipient).
+        let picked = base.kind == .message && base.value("to") != edited.value("to")
+            ? ArisRecipientPicks.shared.taken(key: "to", from: base.value("to") ?? "", to: edited.value("to") ?? "") : nil
         // Money and mail are never what a changed message, reminder or event becomes; any other hard line the change
         // newly crosses is asked about on a fresh card instead of refused.
         let line = ArisRiskPolicy.hardLine(of: .shell(edited.command), tools: Self.toolsPath)
         let crossed = line != nil && line != ArisRiskPolicy.hardLine(of: .shell(base.command), tools: Self.toolsPath)
         switch ArisEditableAction.verdict(base: base, edited: edited, risk: assess(edited), baseRisk: assess(base),
-                                          hardLine: line == .money || line == .mailSend, asksUser: crossed) {
+                                          hardLine: line == .money || line == .mailSend, asksUser: crossed, picked: picked != nil) {
         case .refuse(let why):
             return refuseEdit(call, question: question, why: why)
         case .reask(let why):
@@ -2098,14 +2107,15 @@ final class ArisAgentRunner {
             forward(ArisConfirmation(id: fresh, title: edited.kind.title, detail: above + "\n" + ArisCardEdit.shown(edited.fields, ArisCardEdit.values(edited.fields))),
                     scope: nil)
         case .run:
-            run(edited, for: call, question: question)
+            run(edited, for: call, question: question, picked: Set(edits.keys) == ["to"] ? picked.map { $0.isEmpty ? edited.value("to") ?? "" : $0 } : nil)
         }
         return true
     }
 
     /// Runs the user's changed card off the runner's queue (aris-tools may take seconds); then, if the turn is still on,
     /// declines the AI's call as done for the user, tells it so, speaks the outcome and keeps it for the answer.
-    private func run(_ edited: ArisEditableAction, for call: String, question: String) {
+    /// `picked`: the name of the recipient the owner picked when that was the card's only change (the outcome names them).
+    private func run(_ edited: ArisEditableAction, for call: String, question: String, picked: String? = nil) {
         acted = true
         usedOtherTools = true
         nonShellTools = true
@@ -2120,13 +2130,15 @@ final class ArisAgentRunner {
             let result = ArisActivityBridge.run(tools: Self.toolsPath, arguments: edited.arguments, environment: environment, timeout: Self.editRunLimit)
             self?.queue.async { [weak self] in
                 guard let self else { return }
-                Self.writeAudit(Self.auditJSON(["answer": "yes, changed on the card: the agent ran it", "question": question,
+                Self.writeAudit(Self.auditJSON(["answer": picked == nil ? "yes, changed on the card: the agent ran it" : "yes, recipient picked on the card: the agent ran it", "question": question,
                                                 "action": ArisCodexDriver.what(.shell(edited.command)),
                                                 "status": result.map { String($0.status) } ?? "stopped at the time limit"]), key: self.key)
-                let outcome = edited.outcome(status: result?.status, error: result?.err ?? "", english: self.englishRequest)
+                let outcome = edited.outcome(status: result?.status, error: result?.err ?? "", english: self.englishRequest, picked: picked)
                 guard self.pending != nil else { return }
                 self.restartTimeout(after: self.answerLimit)
-                self.write(self.driver.declineEdited(call, arguments: edited.arguments, note: ArisEditableAction.steer(outcome: outcome)))
+                // The AI never reads the picked contact's name or handle (security review M3).
+                let told = picked != nil && result?.status == 0 ? ArisEditableAction.pickedForBrain : outcome
+                self.write(self.driver.declineEdited(call, arguments: edited.arguments, note: ArisEditableAction.steer(outcome: told)))
                 self.editedOutcomes.append(outcome)
                 self.pending?(.delta(outcome + "\n\n"))
             }

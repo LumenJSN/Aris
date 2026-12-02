@@ -12,7 +12,7 @@ import Foundation
 
 func askReadJudge(_ call: ArisReadCall, environment: [String: String] = ProcessInfo.processInfo.environment) -> ArisReadVerdict {
     guard let path = environment["ARIS_MCP_TURN_FILE"], path.hasPrefix("/"), let turn = readCredential(path), !turn.isEmpty,
-          let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/mcp-tool") else { return .blocked(.undecided) }
+          let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/mcp-tool"), ArisOrigin.tokenMayGo(to: url) else { return .blocked(.undecided) }
     let wait = ArisReadGate.timeout + 8
     var request = URLRequest(url: url, timeoutInterval: wait)
     request.httpMethod = "POST"

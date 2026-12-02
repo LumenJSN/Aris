@@ -15460,6 +15460,796 @@
           }
         }
       }
+    },
+    "로그인이 만료됐어요. 다시 로그인해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in expired. Sign in again."
+          }
+        }
+      }
+    },
+    "이 서비스는 자동 등록을 받지 않아요. 서비스에서 만든 클라이언트 ID(와 시크릿)를 넣어 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This service doesn't register apps automatically. Enter a client ID (and secret) made in the service."
+          }
+        }
+      }
+    },
+    "로그인은 URL로 연결하는 서비스만 돼요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Only services connected by URL can sign in."
+          }
+        }
+      }
+    },
+    "로그인을 취소했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in cancelled."
+          }
+        }
+      }
+    },
+    "보안 값을 만들지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't make the security values."
+          }
+        }
+      }
+    },
+    "이 서비스의 로그인 주소가 https가 아니라서 멈췄어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped: this service's sign-in address isn't https."
+          }
+        }
+      }
+    },
+    "브라우저를 열지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open the browser."
+          }
+        }
+      }
+    },
+    "다른 곳에서 온 로그인 답이라서 받지 않았어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in answer came from somewhere else, so it was refused."
+          }
+        }
+      }
+    },
+    "로그인이 거절됐어요 (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign-in was refused (%@)."
+          }
+        }
+      }
+    },
+    "이전 로그인 시도의 페이지였어요. 다시 로그인해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That sign-in page was from an earlier attempt. Sign in again."
+          }
+        }
+      }
+    },
+    "로그인 시간이 지났어요. 다시 해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in timed out. Try again."
+          }
+        }
+      }
+    },
+    "로그인을 받지 못했어요. 다시 해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in didn't come back. Try again."
+          }
+        }
+      }
+    },
+    "로그인 코드가 받아들여지지 않았어요. 다시 해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in code wasn't accepted. Try again."
+          }
+        }
+      }
+    },
+    "토큰을 받지 못했어요 (%@).": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't get a token (%@)."
+          }
+        }
+      }
+    },
+    "서비스의 토큰 답을 읽지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read the service's token answer."
+          }
+        }
+      }
+    },
+    "이 서비스의 로그인 정보가 다른 주소의 것이라서 멈췄어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped: this service's sign-in details are for another address."
+          }
+        }
+      }
+    },
+    "이 서비스의 로그인 정보를 찾지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't find this service's sign-in details."
+          }
+        }
+      }
+    },
+    "이 서비스의 로그인 정보가 서로 맞지 않아서 멈췄어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped: this service's sign-in details don't match."
+          }
+        }
+      }
+    },
+    "이 서비스는 안전한 로그인 방식(PKCE S256)을 지원하지 않아요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This service doesn't support the secure sign-in method (PKCE S256)."
+          }
+        }
+      }
+    },
+    "서비스에 연결하지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't reach the service."
+          }
+        }
+      }
+    },
+    "포트 %d을 열지 못했어요. 다른 프로그램이 쓰고 있을 수 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open port %d. Another app may be using it."
+          }
+        }
+      }
+    },
+    "로그인을 받을 포트를 열지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't open a port for the sign-in."
+          }
+        }
+      }
+    },
+    "키체인을 읽지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't read the Keychain."
+          }
+        }
+      }
+    },
+    "로그인 정보를 저장하지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the sign-in."
+          }
+        }
+      }
+    },
+    "클라이언트 정보를 저장하지 못했어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't save the client details."
+          }
+        }
+      }
+    },
+    "클라이언트 시크릿에는 클라이언트 ID가 함께 있어야 해요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A client secret needs a client ID with it."
+          }
+        }
+      }
+    },
+    "클라이언트 ID에 띄어쓰기나 쓸 수 없는 글자가 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The client ID has a space or a character that can't be used."
+          }
+        }
+      }
+    },
+    "클라이언트 시크릿에 띄어쓰기나 쓸 수 없는 글자가 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The client secret has a space or a character that can't be used."
+          }
+        }
+      }
+    },
+    "로그인이 만료됐어요. 설정에서 다시 로그인해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in expired. Sign in again in Settings."
+          }
+        }
+      }
+    },
+    "이 서비스는 로그인이 필요해요. 설정에서 로그인해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This service needs a sign-in. Sign in in Settings."
+          }
+        }
+      }
+    },
+    "로그인됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in"
+          }
+        }
+      }
+    },
+    "로그인 필요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs sign-in"
+          }
+        }
+      }
+    },
+    "로그인 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signing in"
+          }
+        }
+      }
+    },
+    "만료됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Expired"
+          }
+        }
+      }
+    },
+    "클라이언트 ID 필요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Needs a client ID"
+          }
+        }
+      }
+    },
+    "로그인 안 됨": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't sign in"
+          }
+        }
+      }
+    },
+    "Aris가 할 수 있게 되는 일": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aris will be able to"
+          }
+        }
+      }
+    },
+    "%@의 정보 읽기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Read your %@ data"
+          }
+        }
+      }
+    },
+    "바꾸거나 보내는 일": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Change or send things"
+          }
+        }
+      }
+    },
+    "그 밖에 도구 %d개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%d more tools"
+          }
+        }
+      }
+    },
+    "%@에 로그인": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to %@"
+          }
+        }
+      }
+    },
+    "브라우저에서 %@ 계정으로 로그인하면 Aris가 %@의 도구를 쓸 수 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in to your %@ account in the browser, and Aris can use %@'s tools."
+          }
+        }
+      }
+    },
+    "브라우저에서 기다리는 중": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your browser"
+          }
+        }
+      }
+    },
+    "열린 브라우저 탭에서 허용을 누르면 여기로 돌아와요…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Click Allow in the browser tab that opened, and you'll come back here…"
+          }
+        }
+      }
+    },
+    "탭이 안 보이면 다시 열거나, 링크를 복사해서 원하는 브라우저에 붙여 넣어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Can't see the tab? Open it again, or copy the link into the browser you want."
+          }
+        }
+      }
+    },
+    "%@에 로그인됐어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "You're signed in to %@"
+          }
+        }
+      }
+    },
+    "로그인됐어요. 이제 말로 부탁하면 돼요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in. Now just ask."
+          }
+        }
+      }
+    },
+    "Aris가 할 수 있는 일": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aris can"
+          }
+        }
+      }
+    },
+    "다시 로그인해 주세요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in again"
+          }
+        }
+      }
+    },
+    "%@ 로그인이 만료됐어요. 그동안 %@ 도구는 쉬고 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Your %@ sign-in expired. %@'s tools are paused until you sign in again."
+          }
+        }
+      }
+    },
+    "다시 로그인하면 돌아오는 일": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Back when you sign in again"
+          }
+        }
+      }
+    },
+    "클라이언트 ID가 필요해요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server needs a client ID"
+          }
+        }
+      }
+    },
+    "이 서버는 Aris를 스스로 등록하지 않아요. 서버에서 OAuth 앱을 만들고 아래 값을 넣어 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This server doesn't register Aris by itself. Make an OAuth app on the server and enter its values below."
+          }
+        }
+      }
+    },
+    "로그인하지 못했어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't sign in"
+          }
+        }
+      }
+    },
+    "로그인하지 못했어요. 다시 해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn't sign in. Try again."
+          }
+        }
+      }
+    },
+    "계속 안 되면 서버 관리자에게 받은 클라이언트 ID로 해 볼 수 있어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "If it keeps failing, try a client ID from the server's admin."
+          }
+        }
+      }
+    },
+    "Aris는 비밀번호를 보지 않아요. 로그인 정보는 이 Mac의 키체인에만 저장돼요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aris never sees your password. The sign-in stays in this Mac's Keychain."
+          }
+        }
+      }
+    },
+    "내 클라이언트 ID 쓰기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Use my own client ID"
+          }
+        }
+      }
+    },
+    "브라우저에서 로그인": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in with browser"
+          }
+        }
+      }
+    },
+    "링크 복사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy link"
+          }
+        }
+      }
+    },
+    "브라우저 다시 열기": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open browser again"
+          }
+        }
+      }
+    },
+    "로그아웃": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign out"
+          }
+        }
+      }
+    },
+    "다시 로그인": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sign in again"
+          }
+        }
+      }
+    },
+    "저장하고 로그인": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Save and sign in"
+          }
+        }
+      }
+    },
+    "할 때마다 물어봐요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "asks each time"
+          }
+        }
+      }
+    },
+    "클라이언트 ID": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client ID"
+          }
+        }
+      }
+    },
+    "클라이언트 시크릿 (선택)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Client secret (optional)"
+          }
+        }
+      }
+    },
+    "리디렉션 URL (앱 설정에 붙여 넣어요)": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Redirect URL (paste it in the app's settings)"
+          }
+        }
+      }
+    },
+    "복사": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy"
+          }
+        }
+      }
+    },
+    "리디렉션 URL을 복사했어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied the redirect URL"
+          }
+        }
+      }
+    },
+    "%@에 로그인했어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in to %@"
+          }
+        }
+      }
+    },
+    "%@에서 로그아웃했어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed out of %@"
+          }
+        }
+      }
+    },
+    "로그인 링크를 복사했어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied the sign-in link"
+          }
+        }
+      }
+    },
+    "관리": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Manage"
+          }
+        }
+      }
+    },
+    "로그인됨 · 도구 %d개": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Signed in · %d tools"
+          }
+        }
+      }
+    },
+    "로그인이 만료됐어요": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The sign-in expired"
+          }
+        }
+      }
+    },
+    "브라우저에서 기다리는 중…": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Waiting for your browser…"
+          }
+        }
+      }
+    },
+    "이 서비스의 로그인 주소가 이 Mac이나 내부 네트워크를 가리켜서 멈췄어요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stopped: this service's sign-in address points to this Mac or a local network."
+          }
+        }
+      }
+    },
+    "서비스가 너무 늦게 답해서 멈췄어요. 다시 해 주세요.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The service answered too slowly, so Aris stopped. Try again."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

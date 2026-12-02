@@ -366,12 +366,14 @@ struct ArisBackgroundHandler: ArisTurnHandler {
     }
 }
 
-/// "이거 뭐야", "이 화면": a look at the screen (never for a question about the sessions).
+/// "이거 뭐야", "이 화면": a look at the screen (never for a question about the sessions). "replace banana with cherry"
+/// too: the window is looked at before the brain answers, and the look goes along when a field there takes text.
 struct ArisScreenHandler: ArisTurnHandler {
     let name = "screen"
     func claims(_ request: ArisTurnRequest, _ host: any ArisTurnHost) async -> ArisTurnClaim? {
         guard let heard = request.heard, !heard.shots, !heard.asksSessions else { return nil }
-        return ArisDeixis.refersToScreen(heard.text) || ArisDeixis.refersToClipboard(heard.unmarked) ? .screen : nil
+        return ArisDeixis.refersToScreen(heard.text) || ArisDeixis.refersToClipboard(heard.unmarked) || ArisDeixis.replacesNamedText(heard.unmarked)
+            ? .screen : nil
     }
 }
 

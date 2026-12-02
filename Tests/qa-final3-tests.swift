@@ -39,9 +39,10 @@ private func testsFile(_ name: String) -> String {
 
 private func qaFinal3MinOSTests() {
     let build = testsFile("build-agent.sh"), smoke = testsFile("launch-smoke.sh"), check14 = testsFile("min-os-check.sh")
-    check(build.contains("-target \"arm64-apple-macos$MIN_OS\"") && build.contains("-weak_framework -Xlinker FoundationModels")
+    check(build.contains("-target \"$1-apple-macos$MIN_OS\"") && build.contains("ARCHS=(${ARIS_ARCHS:-arm64 x86_64})")
+          && build.contains("lipo -create") && build.contains("-verify_arch") && build.contains("-weak_framework -Xlinker FoundationModels")
           && build.contains("min-os-check.sh") && smoke.contains("min-os-check.sh") && check14.contains("vtool -show-build") && check14.contains("LC_LOAD_DYLIB"),
-          "min OS: agent and tools build for the app's floor, FoundationModels weak, and every built binary is checked")
+          "min OS: agent and tools build for the app's floor on both Mac architectures, FoundationModels weak, and every built binary is checked")
     let maps = final3Source("ArisTools/ArisMapsCommand.swift")
     check(maps.contains("if #available(macOS 26.0, *) { return item.location.coordinate }") && maps.contains("return item.placemark.coordinate")
           && !maps.contains("found.location.coordinate"), "min OS: MapKit's macOS 26 fields have a placemark fallback")

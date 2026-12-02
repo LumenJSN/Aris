@@ -2,7 +2,9 @@
 """Show Codex and Gemini CLI sessions in Aris's Claude tab.
 
 Adds a command hook (agent-hook.sh) to ~/.codex/hooks.json and ~/.gemini/settings.json for the events the
-notch shows, turns Codex's hooks feature on, and writes the token header file agent-hook.sh reads.
+notch shows, and turns Codex's hooks feature on. agent-hook.sh reads the token file itself and speaks only to the hook
+socket in ~/.config/aris (security review 2026-11-29, finding 4); the token header file an older version wrote
+(agent-hook-headers) is removed, so nothing reads the token from it any more.
 Default is a dry run; --apply backs up each file first. Existing hooks (e.g. Orca's) are kept; re-running is
 a no-op. Codex and Gemini approvals stay in their own terminal (only Claude's are answered in the notch).
 An agent that is not installed (no ~/.codex or ~/.gemini folder) is skipped with a line saying so; the other one is
@@ -16,6 +18,7 @@ DIR = HOME / ".config" / "aris"
 # The folder's name before the rename; ~/.config/boring-notch is now a link to it.
 LEGACY_DIR = HOME / ".config" / "boring-notch"
 TOKEN = DIR / "claude-hook-token"
+# Written by an older version for agent-hook.sh; removed now (the script reads the token file itself).
 HEADERS = DIR / "agent-hook-headers"
 SCRIPT_SRC = Path(__file__).resolve().parent / "agent-hook.sh"
 SCRIPT = DIR / "agent-hook.sh"
@@ -128,8 +131,7 @@ def main():
     DIR.mkdir(mode=0o700, parents=True, exist_ok=True)
     shutil.copy2(SCRIPT_SRC, SCRIPT)
     SCRIPT.chmod(0o700)
-    HEADERS.write_text(f"X-Aris-Token: {token}\n")
-    HEADERS.chmod(0o600)
+    HEADERS.unlink(missing_ok=True)
     for path, text, _ in writes:
         if path.exists() and path.read_text() == text:
             continue

@@ -10,7 +10,7 @@
 //    files find "<words>" [--kind pdf|image|doc] [--in <folder>] [--limit N]
 //    files read <path> | files read --shelf ["<name words>"] | files read --finder   (ArisFileText)
 //    maps directions "<from>" "<to>" | maps search "<words>"
-//    obsidian search "<words>" [--limit N]
+//    obsidian search "<words>" [--limit N] | obsidian list [--limit N] | obsidian check
 //  A missing Full Disk Access is one Korean line (ArisLocalStore.diskAccessLine); nothing asks macOS for anything.
 //
 
@@ -104,16 +104,48 @@ func notesRead(_ args: [String]) {
 
 func obsidianRead(_ args: [String]) {
     let rest = Array(args.dropFirst())
+    let usage = "usage: obsidian search \"<words>\" [--limit N] | obsidian list [--limit N] | obsidian check"
     let words = ArisLocalStore.plainWords(rest, flags: ["--limit"]).joined(separator: " ").trimmingCharacters(in: .whitespaces)
-    guard args.first == "search", !words.isEmpty else { fail("usage: obsidian search \"<words>\" [--limit N]") }
-    let limit = ArisLocalStore.limit(rest, fallback: ArisObsidianRead.defaultLimit, maximum: ArisObsidianRead.maximum)
+    switch args.first {
+    case "search" where !words.isEmpty, "list" where words.isEmpty, "check" where rest.isEmpty: break
+    default: fail(usage)
+    }
     guard let config = FileManager.default.contents(atPath: ArisObsidianRead.configPath(home: home)) else {
+        // Its list is there but can't be opened: said so, not "no vaults".
+        if FileManager.default.fileExists(atPath: ArisObsidianRead.configPath(home: home)) {
+            fail("Obsidian의 보관함 목록을 읽지 못했어요 (macOS가 막았거나 권한이 없어요).")
+        }
         fail("이 Mac에는 Obsidian 보관함이 없어요.")
     }
+    guard ArisObsidianRead.listed(config: config) != nil else { fail("Obsidian의 보관함 목록을 읽지 못했어요 (형식이 바뀌었을 수 있어요).") }
+    if args.first == "check" {
+        let checks = ArisObsidianRead.inspect(config: config, home: home)
+        guard !checks.isEmpty else { fail("Obsidian에 등록된 보관함이 없어요.") }
+        return print(ArisLocalStore.answer(header: ArisObsidianRead.header, lines: ArisObsidianRead.checkLines(checks, home: home)))
+    }
     let vaults = ArisObsidianRead.vaults(config: config, home: home)
-    guard !vaults.isEmpty else { fail("읽을 수 있는 Obsidian 보관함이 없어요.") }
-    let hits = ArisObsidianRead.search(vaults: vaults, query: String(words.prefix(100)), limit: limit)
-    print(hits.isEmpty ? "\"\(words)\"" + ArisJosa.particle(words, "이", "가") + " 들어간 노트가 없어요." : ArisLocalStore.answer(header: ArisObsidianRead.header, lines: ArisObsidianRead.lines(hits)))
+    guard !vaults.isEmpty else { fail("읽을 수 있는 Obsidian 보관함이 없어요. `obsidian check`로 이유를 볼 수 있어요.") }
+    if args.first == "list" {
+        let limit = ArisLocalStore.limit(rest, fallback: ArisObsidianRead.listDefault, maximum: ArisObsidianRead.listMaximum)
+        let listing = ArisObsidianRead.list(vaults: vaults, limit: limit)
+        let unread = ArisObsidianRead.unreadableLine(vaults: listing.unreadableVaults, notes: 0)
+        guard !listing.notes.isEmpty else {
+            if listing.unreadableVaults.count == vaults.count { fail("Obsidian 보관함을 읽지 못했어요. " + (unread ?? "")) }
+            return print("Obsidian 보관함에 노트가 없어요." + (unread.map { " " + $0 } ?? ""))
+        }
+        let head = "노트 \(listing.total)\(listing.capped ? "개 넘게" : "개") 중 최근에 바뀐 \(listing.notes.count)개:"
+        return print(ArisLocalStore.answer(header: ArisObsidianRead.header, lines: [head] + ArisObsidianRead.lines(listing.notes) + (unread.map { [$0] } ?? [])))
+    }
+    let limit = ArisLocalStore.limit(rest, fallback: ArisObsidianRead.defaultLimit, maximum: ArisObsidianRead.maximum)
+    let query = String(words.prefix(100))
+    let found = ArisObsidianRead.scan(vaults: vaults, query: query, limit: limit)
+    let unread = ArisObsidianRead.unreadableLine(vaults: found.unreadableVaults, notes: found.unreadableNotes)
+    guard !found.hits.isEmpty else {
+        if found.unreadableVaults.count == vaults.count { fail("Obsidian 보관함을 읽지 못했어요. " + (unread ?? "")) }
+        return print("노트 \(found.scanned)개에서 \"\(words)\"" + ArisJosa.particle(words, "이", "가") + " 들어간 노트를 찾지 못했어요 (글자 그대로, 대소문자 구분 없이)."
+                     + (unread.map { " " + $0 } ?? ""))
+    }
+    print(ArisLocalStore.answer(header: ArisObsidianRead.header, lines: ArisObsidianRead.lines(found.hits) + (unread.map { [$0] } ?? [])))
 }
 
 func filesRead(_ args: [String]) {

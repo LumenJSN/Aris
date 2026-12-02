@@ -73,7 +73,9 @@ private func cctabFitTests() {
     check(pills.scrolls == false && pills.bodyHeight > 5 * 30, "cctab fit: five long plain options are rows, not a cut row of pills")
     let short = CCTabScene.measure(QuestionCard(id: UUID(), flow: QuestionFlow(questions: [single])), maxHeight: smallest)
     check(short.scrolls == false && short.height - 8 >= CCTabScene.minHeight && short.height - 8 < 300, "cctab fit: a short question keeps the small notch")
-    check(cctabSource("Aris/private/Claude/ClaudeTabView.swift").contains("ClaudeCardFit(spacing: 8)"),
+    // sec133: the permission card is its own view now (ClaudeToolCard), the tab draws it.
+    check(cctabSource("Aris/private/Claude/ClaudeToolCard.swift").contains("ClaudeCardFit(spacing: 8)")
+          && cctabSource("Aris/private/Claude/ClaudeTabView.swift").contains("ClaudeToolCard(approval: approval, pending: pending, onDecide: onDecide)"),
           "cctab fit: the permission card is fitted the same way")
 }
 

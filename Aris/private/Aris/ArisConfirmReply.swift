@@ -20,6 +20,32 @@ enum ArisConfirmReply {
     /// conversation rule and the hands-free one (security review C1, N3) are gone; the card, its hold and the gate stay.
     static func voiceYes(inConversation: Bool, handsFree: Bool) -> Bool { true }
 
+    /// Whether a spoken yes may count for `ask` when `said` is what Aris read aloud of it (security review 2026-12-01,
+    /// finding 29: a yes counted after a title cut at 40 characters, the recipient and text never said). Only when that
+    /// carried everything on the card a yes approves: nothing behind 전체 보기, every value row said, every line of its
+    /// details said (a "label: value" row by its value), and its title said, unless the card came with its own spoken
+    /// line (the agent's read-back of the action) and that is what was said. Otherwise the card takes a click or the Y
+    /// key, and the question says so (`question(for:voiceYes:)`).
+    static func voiceYes(for ask: ArisConfirmation, said: String, english: Bool = false) -> Bool {
+        guard ask.full == nil, !ask.stopped else { return false }
+        let heard = letters(said)
+        let own = ask.spoken.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) == said.trimmingCharacters(in: .whitespacesAndNewlines) } ?? false
+        let title = letters(english ? ArisCardEnglish.title(ask.title) : ask.title)
+        guard own || title.isEmpty || heard.contains(title) else { return false }
+        let detail = english ? ArisCardEnglish.detail(ask.detail, title: ask.title) : ask.detail
+        let values = detail.split(whereSeparator: \.isNewline).map { line -> String in
+            // "받는 사람: 엄마": the value is what must be said.
+            guard let colon = line.range(of: ": "), line[..<colon.lowerBound].count <= 24 else { return String(line) }
+            return String(line[colon.upperBound...])
+        } + ask.fields.map(\.value)
+        return values.map(letters).allSatisfy { $0.isEmpty || heard.contains($0) }
+    }
+
+    /// A text's letters and digits, lowercased: what is compared of what was said and what the card shows.
+    static func letters(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.lowercased().unicodeScalars.filter(CharacterSet.alphanumerics.contains)))
+    }
+
     /// What a spoken answer counts as: a no always; a yes only when `voiceYes`.
     static func spoken(_ text: String, voiceYes: Bool) -> Bool? {
         let answer = parse(text)

@@ -451,12 +451,16 @@ private struct ArisNavItem: View {
 /// The chosen item's liquid glass (§3.3), both appearances: the −75° sheen (edge, middle, edge) and its four shades
 /// (ArisMenuLook.radioShadows*: a top shade and a bottom light inside, a lift under it, an inner glow), with no rim at
 /// rest. Under the pointer a 1-pt rim fades in over 0.2 s: light, a turning conic ring over a pale vertical one; dark,
-/// a white radial that follows the pointer.
+/// a white radial that follows the pointer. The ring turns only while the rim shows and the window is on screen
+/// (ArisSettingsClocks); at rest it is still, at opacity 0.
 struct ArisGlassHighlight: View {
     @Environment(\.arisPalette) private var palette
+    @Environment(\.arisSettingsShown) private var shown
     var radius: CGFloat = 12
     var hovering = false
     @State private var pointer: CGPoint?
+    /// The pointer left and the rim is still fading out: its ring keeps turning until it is gone.
+    @State private var fading = false
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -474,13 +478,20 @@ struct ArisGlassHighlight: View {
                 ForEach(Array(shades.enumerated()), id: \.offset) { _, shade in
                     if shade.inset { ArisInsetShade(shape: shape, shadow: shade) }
                 }
-                ArisNavGlassRim(shape: shape, dark: dark, pointer: pointer, size: box.size)
+                ArisNavGlassRim(shape: shape, dark: dark, pointer: pointer, size: box.size,
+                                turning: ArisSettingsClocks.rimTurns(hovering: hovering, fading: fading, shown: shown))
                     .opacity(hovering ? 1 : 0)
-                    .animation(.easeOut(duration: 0.2), value: hovering)
+                    .animation(.easeOut(duration: ArisSettingsClocks.rimFade), value: hovering)
             }
         }
         .onContinuousHover { phase in
             if case .active(let point) = phase { pointer = point } else { pointer = nil }
+        }
+        // On while the pointer is on it, and for the fade after it leaves.
+        .task(id: hovering) {
+            guard !hovering else { fading = true; return }
+            try? await Task.sleep(for: .seconds(ArisSettingsClocks.rimLinger))
+            if !Task.isCancelled { fading = false }
         }
         .allowsHitTesting(false)
     }
@@ -501,6 +512,7 @@ struct ArisGlassHighlight: View {
 /// The glass's 1-pt rim (shown under the pointer only). Light: a conic ring that turns once every 3 s from 90°, over a
 /// #dcf0ff → white .5 vertical ring, with a .5-pt #dcf0ff .5 line inside. Dark: the ring filled with a white radial
 /// (.4 → .2, a 120-pt circle) where the pointer is, and a .5-pt #96aac8 .2 line inside. Still under Reduce Motion.
+/// The ring's clock runs only while `turning` (the rim shows and the window is on screen).
 private struct ArisNavGlassRim<S: InsettableShape>: View {
     @Environment(\.arisPalette) private var palette
     @Environment(\.arisSettingsStill) private var still
@@ -508,6 +520,7 @@ private struct ArisNavGlassRim<S: InsettableShape>: View {
     let dark: Bool
     let pointer: CGPoint?
     let size: CGSize
+    let turning: Bool
 
     var body: some View {
         if dark {
@@ -523,7 +536,7 @@ private struct ArisNavGlassRim<S: InsettableShape>: View {
                 if still || ArisSettingsMotion.reduced {
                     conic(90)
                 } else {
-                    TimelineView(.animation) { time in
+                    TimelineView(.animation(paused: !turning)) { time in
                         conic(90 + time.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 3) / 3 * 360)
                     }
                 }

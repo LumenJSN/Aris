@@ -37,6 +37,13 @@ enum ArisAgyRelay {
         return parsed.compactMap { $0 }
     }
 
+    /// Whether an agy process is made sealed (no tools of its own; Aris runs what it asks for, every read judged, and
+    /// the sealed agy answers from that): every conversation's agy, its first turn included (security review 2026-12-01,
+    /// finding 4: the open agy had its own web search and read_url beside unjudged local reads in one turn), a hands-free
+    /// one, a teammate's whose scopes aren't all on, a job Aris sealed. Only a job of the user's own with every scope keeps
+    /// agy's own tools, and its aris-tools refuses it every local read there (ArisSealedTools.ungatedRefusal).
+    static func restricted(sealed: Bool, handsFree: Bool, scoped: Bool, task: Bool) -> Bool { sealed || handsFree || scoped || !task }
+
     /// Whether agy's turns in this conversation go to the sealed agy (R1): Aris read private data for it, or the
     /// conversation took in any outside text on any brain (the app's claim included, so an agent restart or a switch
     /// from Claude or GPT after they read mail can't hand it to the open agy).

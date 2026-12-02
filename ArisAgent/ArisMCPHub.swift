@@ -11,6 +11,7 @@
 //
 
 import Foundation
+import Security
 
 /// The turn an aris-tools call belongs to, as the hub sees it (ArisAgentRunner in the agent, a fake in the tests).
 protocol ArisMCPTurn: AnyObject {
@@ -96,7 +97,9 @@ struct ArisMCPOutcome: Equatable {
 final class ArisMCPHub {
     static let shared: ArisMCPHub = {
         let keychain = ArisMCPKeychain()
-        return ArisMCPHub(store: ArisMCPStore(secrets: keychain), secrets: keychain)
+        let web = ArisMCPLiveFetch()
+        return ArisMCPHub(store: ArisMCPStore(secrets: keychain), secrets: keychain,
+                          oauth: ArisMCPOAuth(vault: ArisMCPKeychain(service: ArisMCPOAuthStore.service, accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly), web: web), icons: ArisMCPIcons(web: web))
     }()
 
     /// How long one tool may stay silent (each progress notice it sends starts this again), the most it may run in
@@ -113,13 +116,16 @@ final class ArisMCPHub {
 
     let store: ArisMCPStore
     let secrets: ArisMCPSecretStore
+    /// Remote servers' OAuth sign-ins (tokens in the Keychain only) and their icons.
+    let oauth: ArisMCPOAuth
+    let icons: ArisMCPIcons
     /// This hub's idle time (the tests shorten it).
     var idleTimeout = ArisMCPHub.idleTimeout
     /// How long this hub lets one tool run (the tests shorten it).
     var callTimeout = ArisMCPHub.callTimeout
     var callCeiling = ArisMCPHub.callCeiling
     /// Makes the transport for a server and its secret (the tests swap in their own).
-    var makeTransport: (ArisMCPServer, String?) -> Result<ArisMCPTransport, ArisMCPWhy> = ArisMCPHub.liveTransport
+    var makeTransport: (ArisMCPServer, String?) -> Result<ArisMCPTransport, ArisMCPWhy> = { ArisMCPHub.liveTransport($0, $1) }
 
     private struct Connection {
         let client: ArisMCPClient
@@ -138,18 +144,26 @@ final class ArisMCPHub {
     private var lastError: [String: String] = [:]
     private let idleQueue = DispatchQueue(label: "com.lumenjsn.aris.mcp.idle")
 
-    init(store: ArisMCPStore, secrets: ArisMCPSecretStore) {
+    /// The tests' hubs get a sign-in store in memory and no network unless they hand in their own.
+    init(store: ArisMCPStore, secrets: ArisMCPSecretStore, oauth: ArisMCPOAuth? = nil, icons: ArisMCPIcons? = nil) {
         self.store = store
         self.secrets = secrets
+        let web = ArisMCPLiveFetch()
+        self.oauth = oauth ?? ArisMCPOAuth(vault: ArisMCPMemorySecrets(), web: web, openBrowser: { _ in false })
+        self.icons = icons ?? ArisMCPIcons(folder: FileManager.default.temporaryDirectory.appendingPathComponent("aris-mcp-icons-" + UUID().uuidString.prefix(8)), web: web)
+        // A signed-in server's transport carries its token (the tests' own transports replace this whole closure).
+        makeTransport = { [weak self] server, secret in
+            ArisMCPHub.liveTransport(server, secret, bearer: server.transport == .http ? self?.oauth.bearer(for: server) : nil)
+        }
     }
 
     // MARK: - Transports
 
-    static func liveTransport(_ server: ArisMCPServer, _ secret: String?) -> Result<ArisMCPTransport, ArisMCPWhy> {
+    static func liveTransport(_ server: ArisMCPServer, _ secret: String?, bearer: ArisMCPBearerSource? = nil) -> Result<ArisMCPTransport, ArisMCPWhy> {
         switch server.transport {
         case .http:
             guard let text = server.url, case .success = ArisMCPTarget.checkURL(text), let url = URL(string: text) else { return .failure(ArisMCPWhy("the URL isn't usable")) }
-            return .success(ArisMCPHTTP(url: url, headers: headers(server, secret)))
+            return .success(ArisMCPHTTP(url: url, headers: headers(server, secret), bearer: bearer))
         case .stdio:
             guard let command = server.command, let program = ArisMCPStdio.resolve(command, path: ArisMCPStdio.searchPath) else {
                 return .failure(ArisMCPWhy("couldn't find the program \(server.command ?? "")"))
@@ -187,6 +201,7 @@ final class ArisMCPHub {
             case .success(let value): checkedSecret = .some(value)
             }
         }
+        let before = id.flatMap { id in servers().first { $0.id == id } }
         let result = store.update { servers -> Result<ArisMCPServer, ArisMCPConfigError> in
             let serverId = id ?? ArisMCPConfig.newId()
             guard ArisMCPConfig.isId(serverId), serverId != ArisMCPServer.composioId else { return .failure(.missing) }
@@ -212,7 +227,12 @@ final class ArisMCPHub {
             servers.append(server)
             return .success(server)
         }
-        if case .success(let server) = result { disconnect(server.id) }
+        if case .success(let server) = result {
+            disconnect(server.id)
+            // A sign-in is for one address: a new URL never gets the old one's tokens (revoked and deleted) nor the
+            // client id and secret the user typed for it (security review H2).
+            if let before, before.url != server.url { oauth.forget(before) }
+        }
         return result
     }
 
@@ -239,6 +259,8 @@ final class ArisMCPHub {
 
     /// Removes a server and its secret.
     func remove(_ id: String) -> Result<Void, ArisMCPConfigError> {
+        // Its sign-in is revoked and forgotten with it.
+        if let server = servers().first(where: { $0.id == id }), server.transport == .http { oauth.forget(server) }
         let result = store.update { servers -> Result<Void, ArisMCPConfigError> in
             guard servers.contains(where: { $0.id == id }) else { return .failure(.missing) }
             servers.removeAll { $0.id == id }
@@ -288,18 +310,33 @@ final class ArisMCPHub {
             if let name = server.secretName { row["secretName"] = name }
             if let tools = known[server.id] {
                 let composio = server.id == ArisMCPServer.composioId
-                row["tools"] = tools.map { ["name": $0.name, "kind": ArisMCPPolicy.listedKind($0, composio: composio).rawValue] }
+                row["tools"] = tools.map { Self.toolRow($0, composio: composio) }
             }
             if let error = errors[server.id] { row["error"] = error }
+            // A remote server shows a sign-in once it asked for one (its 401 challenge) or has one under way or saved.
+            if server.transport == .http, server.id != ArisMCPServer.composioId {
+                let status = oauth.status(server)
+                if status.state != .signedOut || errors[server.id] == Self.needsSignInShown { row["auth"] = status.row }
+            }
             return row
         }
+    }
+
+    /// One tool as a settings row lists it: its id, its kind, and the server's own title for it when it gave one (the
+    /// sign-in sheet shows the title, else the id made readable).
+    static func toolRow(_ tool: ArisMCPTool, composio: Bool) -> [String: Any] {
+        var row: [String: Any] = ["name": tool.name, "kind": ArisMCPPolicy.listedKind(tool, composio: composio).rawValue]
+        if let title = tool.title { row["title"] = title }
+        return row
     }
 
     // MARK: - Connections
 
     /// Every secret saved, to replace in anything a brain or a log could see.
     private func allSecrets() -> [String] {
-        servers().filter(\.hasSecret).compactMap { secrets.secret(for: $0.id) }
+        let listed = servers()
+        return listed.filter(\.hasSecret).compactMap { secrets.secret(for: $0.id) }
+            + oauth.secrets(for: listed.filter { $0.transport == .http }.map(\.id))
     }
 
     private func gate(for id: String) -> NSLock {
@@ -337,6 +374,8 @@ final class ArisMCPHub {
         if server.hasSecret, looked == .unreadable { return remember(server.id, error: "키체인을 읽지 못했어요. Mac의 잠금을 풀거나 키체인 접근을 허용한 뒤 다시 해 주세요.") }
         let secret: String? = { if case .found(let saved) = looked { return saved } else { return nil } }()
         if server.hasSecret, secret == nil { return remember(server.id, error: "키체인에서 키를 찾지 못했어요. 설정에서 다시 넣어 주세요.") }
+        // A signed-in token at its end is refreshed before it is used.
+        if server.transport == .http { oauth.prepare(server) }
         let transport: ArisMCPTransport
         switch makeTransport(server, secret) {
         case .failure(let why): return remember(server.id, error: why.text, shown: Self.reasonLine(why.text, stdio: server.transport == .stdio))
@@ -346,7 +385,8 @@ final class ArisMCPHub {
         let stdio = server.transport == .stdio
         let failed = { [self] (error: ArisMCPError) -> Result<[ArisMCPTool], ArisMCPWhy> in
             client.close()
-            let own = [secret].compactMap { $0 }
+            // The server's own words may echo a sign-in's token too (security review H3).
+            let own = [secret].compactMap { $0 } + oauth.secrets(for: [server.id])
             return remember(server.id, error: ArisMCPPolicy.redacted(error.message, secrets: own),
                             shown: ArisMCPPolicy.redacted(Self.reasonLine(error.message, stdio: stdio, said: client.diagnostics), secrets: own),
                             fromServer: error.isFromServer)
@@ -387,6 +427,9 @@ final class ArisMCPHub {
         return .failure(ArisMCPWhy(error, fromServer: fromServer))
     }
 
+    static let expiredShown = "로그인이 만료됐어요. 설정에서 다시 로그인해 주세요."
+    static let needsSignInShown = "이 서비스는 로그인이 필요해요. 설정에서 로그인해 주세요."
+
     /// The most of a server's own words shown with a failure.
     static let maxSaid = 300
 
@@ -403,6 +446,10 @@ final class ArisMCPHub {
             line = "서버 프로그램이 바로 끝났어요 (상태 \(why.filter { $0.isNumber || $0 == "-" }))."
         } else if why == "the server closed its output" || why == "the server closed the connection" {
             line = "서버가 연결을 끊었어요."
+        } else if why == ArisMCPHTTP.expiredLine {
+            line = expiredShown
+        } else if why == ArisMCPHTTP.needsSignInLine {
+            line = needsSignInShown
         }
         let words = ArisMCPPolicy.clean(said, limit: nil, keepNewlines: true).split(whereSeparator: \.isNewline)
             .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.suffix(4).joined(separator: " / ")

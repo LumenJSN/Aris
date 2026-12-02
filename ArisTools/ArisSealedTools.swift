@@ -207,6 +207,62 @@ enum ArisSealedTools {
             && words.allSatisfy { !$0.hasPrefix("-") }
     }
 
+    // MARK: - `folder <path>` (security review 2026-12-01, finding 5)
+
+    /// What `folder` says of an app or another bundle, or a folder inside one.
+    static let bundleFolderRefusal = "folder shows plain folders only: that is an app or another bundle (or inside one), and opening it would run it. To open an app, use `app <name>`."
+    static let folderUsage = "usage: folder <a folder that exists>"
+
+    /// Extensions of bundles that run or load code when opened, in any case (Viewer.APP too).
+    static let bundleExtensions: Set<String> = ["app", "bundle", "framework", "plugin", "appex", "xpc", "kext", "dext", "systemextension", "driver",
+                                                "prefpane", "saver", "slidesaver", "qlgenerator", "mdimporter", "action", "workflow", "component",
+                                                "service", "osax", "wdgt", "menu", "colorpicker", "vst", "vst3", "aaxplugin", "ibplugin"]
+
+    /// The folder `folder <path>` shows: `path` followed through its links, an existing folder that is no bundle and in
+    /// none (isBundle, every folder above it too); nil otherwise.
+    static func showableFolder(_ path: String) -> URL? {
+        guard let resolved = realPath(path) else { return nil }
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: resolved.path, isDirectory: &isFolder), isFolder.boolValue, !inBundle(resolved: resolved) else { return nil }
+        return resolved
+    }
+
+    /// Why `folder` won't show `path`; nil when it will.
+    static func folderRefusal(_ path: String) -> String? {
+        if showableFolder(path) != nil { return nil }
+        return inBundle(path) ? bundleFolderRefusal : folderUsage
+    }
+
+    /// Whether `path`, followed through its links, is a bundle or inside one (false when nothing is there).
+    static func inBundle(_ path: String) -> Bool {
+        realPath(path).map { inBundle(resolved: $0) } ?? false
+    }
+
+    private static func realPath(_ path: String) -> URL? {
+        guard !path.isEmpty, let real = realpath(path, nil) else { return nil }
+        defer { free(real) }
+        return URL(fileURLWithPath: String(cString: real))
+    }
+
+    private static func inBundle(resolved: URL) -> Bool {
+        var place = resolved.standardizedFileURL
+        while place.path != "/", !place.path.isEmpty {
+            if isBundle(place) { return true }
+            place = place.deletingLastPathComponent()
+        }
+        return false
+    }
+
+    /// A bundle: by its extension in any case, by what macOS says of it (a package, an application), or by a bundle's
+    /// own shape (Contents/Info.plist or Contents/MacOS), whatever it is called.
+    static func isBundle(_ url: URL) -> Bool {
+        if bundleExtensions.contains(url.pathExtension.lowercased()) { return true }
+        let values = try? url.resourceValues(forKeys: [.isPackageKey, .isApplicationKey])
+        if values?.isPackage == true || values?.isApplication == true { return true }
+        let files = FileManager.default
+        return files.fileExists(atPath: url.appendingPathComponent("Contents/Info.plist").path) || files.fileExists(atPath: url.appendingPathComponent("Contents/MacOS").path)
+    }
+
     /// "Downloads" or "~/Downloads" (one of `folders`) → its name; nil for anything else.
     static func folderName(_ word: String) -> String? {
         let name = word.hasPrefix("~/") ? String(word.dropFirst(2)) : word
@@ -252,11 +308,13 @@ enum ArisSealedTools {
         // File changes too (move, rename, a new folder, a conversion): agy can't tell when outside text came in, so its
         // own aris-tools refuses them and its relay runs them behind the user's card (ArisFileRelay).
         // An agy job hands website work to Aside as exactly `aside "<brief>"` (the agent's route cards every such call).
-        if environment[ungatedKey] == "1", arguments.first == "aside" { return arguments.count == 2 ? nil : ungatedLine }
-        guard environment[ungatedKey] == "1", let first = arguments.first,
-              ArisLocalReadPolicy.privateReads.contains(first) || ["mcp", "skill", "desktop", "move", "rename"].contains(first)
-                || ArisConvertWords.verbs.contains(first)
-                || arguments.starts(with: ["folder", "new"]) else { return nil }
+        guard environment[ungatedKey] == "1", let first = arguments.first else { return nil }
+        if first == "aside" { return arguments.count == 2 ? nil : ungatedLine }
+        // A process with its own web search never holds a local read (security review 2026-12-01, finding 4): only what
+        // brings nothing in (a timer, music, a window, a known folder shown) and the web itself run here. Everything else
+        // (a file, the clipboard, the screen, calendars, the to-do list, memory, a message…) Aris runs for agy through
+        // its relay, judged against the user's words, and hands to the sealed agy. Fails closed: a command added later too.
+        if ArisTurnGate.isClean(arguments) || ArisReadGate.web(arguments) != nil { return nil }
         return ungatedLine
     }
 

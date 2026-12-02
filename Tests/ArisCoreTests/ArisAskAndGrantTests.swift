@@ -4,6 +4,8 @@ import XCTest
 /// Asking once per intent, answers read negation-first, grants scoped exactly, grants learned from the owner's words,
 /// and the record's lines.
 final class ArisAskAndGrantTests: XCTestCase {
+    // Home paths are built from `home`, never spelled out: the public export's scrub rewrites a home path by more than
+    // one rule (a folder right after the home is taken for a branch name), so a spelled-out one stopped matching `home`.
     private let home = "/Users/user"
     private let world = ArisWorldFacts(contacts: [.init(name: "엄마", aliases: ["mom"], addresses: ["mom@example.com"]), .init(name: "민수", addresses: ["minsu@example.com"])],
                                        apps: ["Safari": ["사파리"]], home: "/Users/user")
@@ -65,16 +67,16 @@ final class ArisAskAndGrantTests: XCTestCase {
 
     func testYesAlwaysGrantsExactlyWhatTheCardShowed() {
         var plan = ArisAskPlan(makeID: { "trust-g" })
-        let delete = ArisAskItem(call: "d", facts: ArisCallFacts(capability: "file.delete", arguments: [.init(kind: .path, value: "/Users/Downloads/a.pdf")]),
+        let delete = ArisAskItem(call: "d", facts: ArisCallFacts(capability: "file.delete", arguments: [.init(kind: .path, value: "\(home)/Downloads/a.pdf")]),
                                  effect: .changePermanent, decision: .ask, provenance: .ownStep)
         let card = plan.plan([delete, mail("m", "mom@example.com", "hi")], intent: "t", home: home).cards[0]
         XCTAssertTrue(card.full?.contains("앞으로 이것만 묻지 않아요: 지우기 · a.pdf, 보내기 · mom@example.com") == true, card.full ?? "")
         let grants = plan.answer("trust-g", .always, home: home).grants
-        XCTAssertEqual(grants.map { $0.target?.pattern }, ["/Users/Downloads/a.pdf", "mom@example.com"])
-        let sibling = ArisCallFacts(capability: "file.delete", arguments: [.init(kind: .path, value: "/Users/Downloads/b.pdf")])
+        XCTAssertEqual(grants.map { $0.target?.pattern }, ["\(home)/Downloads/a.pdf", "mom@example.com"])
+        let sibling = ArisCallFacts(capability: "file.delete", arguments: [.init(kind: .path, value: "\(home)/Downloads/b.pdf")])
         XCTAssertFalse(grants[0].covers(sibling, effect: .changePermanent, home: home, now: Date()), "one file never grants its folder")
         // A file at the home folder's top, or a root, never makes a folder grant; unsafe scopes are never made.
-        for path in ["/Users/user", "/", "~", "/System/Library", "/Volumes/USB", "/Users/user/.config/aris/aris", "/Users/user/.ssh"] {
+        for path in ["/Users/user", "/", "~", "/System/Library", "/Volumes/USB", "\(home)/.config/aris/aris", "\(home)/.ssh"] {
             let grant = ArisStandingGrant(effect: .changePermanent, target: .init(kind: .path, pattern: path))
             XCTAssertFalse(grant.isSafe(home: home), path)
             let inside = ArisCallFacts(capability: "file.delete", arguments: [.init(kind: .path, value: path + "/x")])

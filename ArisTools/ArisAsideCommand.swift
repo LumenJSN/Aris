@@ -16,7 +16,7 @@ func aside(_ args: [String]) {
     case .failure(let why): fail(why.text)
     case .success(let made): body = made
     }
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/aside-tool") else {
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/aside-tool"), ArisOrigin.tokenMayGo(to: url) else {
         fail("Aris's agent isn't set up (no token)")
     }
     // A card waits up to ten minutes for a background job, then Aside may take fifteen.

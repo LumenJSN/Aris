@@ -116,6 +116,10 @@ final class ArisAPIHelper: @unchecked Sendable {
     /// Relay mode: the words held back while they could still be an ```aris-run block.
     private var held = ""
     private var releasing = false
+    /// The answer as it went to the driver this turn, and whether this round's first words are still to come: a later
+    /// round's first words are joined to what came before (ArisAnswerJoin: a space after a sentence that ended).
+    private var streamed = ""
+    private var joining = false
 
     /// `strictOrigin`: requests only to the preset's own host. `testServer`: the tests' fake provider on 127.0.0.1 (with
     /// strictOrigin off); the process (runProcess) never sets either.
@@ -239,6 +243,7 @@ final class ArisAPIHelper: @unchecked Sendable {
         // The whole turn has a wall-clock limit, every round and every wait together.
         turnCount += 1
         asideExtended = false
+        streamed = ""
         scheduleDeadline(after: config.turnTimeout)
         startRound()
     }
@@ -251,6 +256,7 @@ final class ArisAPIHelper: @unchecked Sendable {
         let mine = generation
         held = ""
         releasing = false
+        joining = !streamed.isEmpty
         let secret = config.needsKey ? key(config.profile) : nil
         lastKey = secret
         let system = current.relay ? current.system + Self.relayRule : current.system
@@ -280,14 +286,25 @@ final class ArisAPIHelper: @unchecked Sendable {
 
     /// Words of the answer: passed on at once, but in relay mode held while they could still open an ```aris-run block.
     private func said(_ words: String) {
-        guard turn?.relay == true, !releasing else { return emit(["type": "delta", "text": words]) }
+        guard turn?.relay == true, !releasing else { return delta(words) }
         held += words
         let lead = held.trimmingCharacters(in: .whitespacesAndNewlines)
         let fence = "```" + ArisAgyRelay.fence
         if lead.isEmpty || fence.hasPrefix(lead) || lead.hasPrefix(fence) { return }
         releasing = true
-        emit(["type": "delta", "text": held])
+        delta(held)
         held = ""
+    }
+
+    /// Words of the answer to the driver; the round's first are joined to the words before them.
+    private func delta(_ words: String) {
+        var words = words
+        if joining, !words.isEmpty {
+            words = ArisAnswerJoin.separator(before: streamed, next: words) + words
+            joining = false
+        }
+        streamed += words
+        emit(["type": "delta", "text": words])
     }
 
     private func roundEnded(_ decoder: ArisAPIStreamDecoder, error: ArisAPIError?) {
@@ -356,7 +373,7 @@ final class ArisAPIHelper: @unchecked Sendable {
             return
         }
         if !held.isEmpty {
-            emit(["type": "delta", "text": held])
+            delta(held)
             held = ""
         }
         history.append(.assistant(text: decoder.text, calls: [], echo: decoder.echo))

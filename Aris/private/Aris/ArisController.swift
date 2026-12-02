@@ -754,6 +754,12 @@ final class ArisController: ObservableObject {
     /// logged with the answer, ArisCardAnswer).
     func answerQuestion(_ allow: Bool, source: ArisCardAnswer.Source = .click) {
         guard let question = session.question else { return }
+        // A click on yes counts only when it was the user's own: the mouse down and up from the hardware (security review
+        // 2026-12-01, finding 17). One another process posted, or an accessibility press, gives no yes; Y still does.
+        if ArisCardHold.applies(allow: allow, source: source), !ArisCardStill.shared.clickIsOwners(card: question.id) {
+            log.notice("a click on the card's yes that wasn't from the mouse itself (posted, or no mouse at all): ignored")
+            return
+        }
         // A click on yes counts only once the card has been still on screen for a moment: a click meant for the app
         // under a card that just came down is no yes (ArisCardHold; security review 3, L2). A no, a key, typed or
         // spoken words need no hold.
@@ -769,6 +775,9 @@ final class ArisController: ObservableObject {
             log.notice("a pressed yes came before the card had been read to its end: ignored")
             return
         }
+        // The recipient check (jv-recipient): a yes before the pick or the confirm is not taken, from any source; the card
+        // says to pick first. A no always is.
+        if allow, !ArisRecipientDesk.shared.yes(question) { return }
         if !question.fields.isEmpty {
             // The owner's ②A: typing ends first, so a Hangul syllable still being composed is in the value; a yes counts only
             // with every value readable and no change in the last second (ArisCardTiming).

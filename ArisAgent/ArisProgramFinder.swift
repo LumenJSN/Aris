@@ -7,149 +7,111 @@
 //  nvm, fnm, volta, asdf, bun or an npm prefix read as "not installed" although it works in the user's terminal, and a
 //  launcher that begins `#!/usr/bin/env node` died at once (audit cli-paths-8, mcp-4).
 //
-//  The user's own PATH is asked for once, from their login shell as a terminal starts it, with a time limit, and kept.
-//  It is asked in the background (at the agent's start): no lookup ever waits on the shell.
+//  The user's own PATH folders are worked out without starting any shell (security review 2026-12-01, finding 2: a
+//  login, interactive shell was asked for its PATH, so the user's start-up files ran at every start of the agent as its
+//  own child, with Aris's permissions, and anything that could write ~/.zshrc got them). What macOS's path_helper gives
+//  every login shell (/etc/paths, then each file in /etc/paths.d in name order), read as files, then the folders the
+//  usual installers put programs in under the home folder (nvm's newest node, volta, bun, fnm, asdf, mise, pnpm, an npm
+//  prefix, cargo, deno, go) and Homebrew's, each only when it is there. Nothing is run and no start-up file is read.
 //  The folders Aris always knew are looked in first and stay first on a child's PATH, so nothing that was found
-//  before is found anywhere else now; the shell's folders only add what was missing.
+//  before is found anywhere else now; these folders only add what was missing.
 //
 
 import Foundation
 
-/// The folders on the user's own PATH, as a terminal window has it.
+/// The folders on the user's own PATH, as a terminal window would have them, read from files alone.
 enum ArisLoginPath {
-    /// Printed around the PATH, so a banner or a prompt the shell's start-up files write is never read as part of it.
-    static let marker = "__ARIS_LOGIN_PATH__"
-    /// How long the shell may take to start and answer.
-    static let limit: TimeInterval = 5
-    /// A shell that couldn't be asked is asked again only after this long.
-    static let retryAfter: TimeInterval = 1_800
     /// No PATH has more folders than this.
     static let maxFolders = 64
 
-    /// The tests' folders (no shell is started); nil for the user's own.
+    /// The tests' folders (nothing is read); nil for the user's own.
     nonisolated(unsafe) static var override: [String]?
-    /// The user's own: their shell, asked in the background; what it found is kept on disk too (aris-tools and the gate
-    /// treat these folders as protected places, security review M4).
-    static let shared = Lookup(shell: { userShell() }, limit: limit, retryAfter: retryAfter) { answer in
+    /// The user's own: read once and kept; what was found is kept on disk too (aris-tools and the gate treat these
+    /// folders as protected places, security review M4).
+    static let shared = Lookup(find: { ArisLoginPath.read(home: FileManager.default.homeDirectoryForCurrentUser.path) }) { answer in
         ArisProtectedPlaces.keepLoginFolders(answer, home: FileManager.default.homeDirectoryForCurrentUser.path)
     }
 
-    /// The folders as they are known now; none until the shell has answered (the known folders still work). Never
-    /// waits on the shell: it is started once, off the caller's queue (a lookup on the server queue held every
-    /// request up to the shell's 5 s limit), and asked again only after a shell that couldn't answer.
+    /// The folders as they are known now (read at the first ask: a few small files and folders, no process).
     static var folders: [String] {
         if let override { return override }
         return shared.folders()
     }
 
-    /// Asks the shell now, in the background: called at the agent's start, so its PATH is there by the first question.
+    /// Reads them now: called at the agent's start, so they are there by the first question.
     static func warm() {
         if override == nil { shared.start() }
     }
 
-    /// One user's login-shell PATH: asked at most once at a time, off the caller's queue, and kept.
+    /// One user's PATH folders: read once, kept.
     final class Lookup: @unchecked Sendable {
-        private let shell: () -> String
-        private let limit: TimeInterval
-        private let retryAfter: TimeInterval
+        private let find: () -> [String]
         private let keep: ([String]) -> Void
         private let lock = NSLock()
-        private let queue = DispatchQueue(label: "aris.login-path", qos: .utility)
-        private var kept: (folders: [String], asked: Bool, at: Date)?
-        private var running = false
+        private var kept: [String]?
 
-        init(shell: @escaping () -> String, limit: TimeInterval, retryAfter: TimeInterval, keep: @escaping ([String]) -> Void = { _ in }) {
-            self.shell = shell
-            self.limit = limit
-            self.retryAfter = retryAfter
+        init(find: @escaping () -> [String], keep: @escaping ([String]) -> Void = { _ in }) {
+            self.find = find
             self.keep = keep
         }
 
-        /// What is known now (none before the first answer). A shell that couldn't answer is asked again after
-        /// `retryAfter`, in the background too.
-        func folders(now: Date = Date()) -> [String] {
+        /// What was found (read now, the first time).
+        func folders() -> [String] {
             lock.withLock {
-                if let kept, kept.asked || now.timeIntervalSince(kept.at) < retryAfter { return kept.folders }
-                startLocked()
-                return kept?.folders ?? []
-            }
-        }
-
-        /// Starts the shell unless it already answered or is being asked.
-        func start() {
-            lock.withLock { if kept == nil { startLocked() } }
-        }
-
-        /// Waits until a running ask has answered (the tests).
-        func settle() { queue.sync {} }
-
-        private func startLocked() {
-            guard !running else { return }
-            running = true
-            queue.async { [self] in
-                let answer = ArisLoginPath.ask(shell: shell(), timeout: limit)
-                if answer == nil {
-                    try? FileHandle.standardError.write(contentsOf: Data("aris-agent: the login shell's PATH couldn't be read; only the usual folders are searched\n".utf8))
-                }
+                if let kept { return kept }
+                let found = find()
                 // On disk before anyone is given the folders.
-                if let answer { keep(answer) }
-                lock.withLock {
-                    kept = (answer ?? [], answer != nil, Date())
-                    running = false
-                }
+                keep(found)
+                kept = found
+                return found
             }
         }
+
+        /// Reads them unless they already were.
+        func start() { _ = folders() }
     }
 
-    /// The user's shell: the one in their account (launchd gives the agent no SHELL), zsh when there is none.
-    static func userShell(environment: [String: String] = ProcessInfo.processInfo.environment) -> String {
-        if let shell = environment["SHELL"], shell.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: shell) { return shell }
-        if let entry = getpwuid(getuid()), let shell = entry.pointee.pw_shell {
-            let path = String(cString: shell)
-            if path.hasPrefix("/"), FileManager.default.isExecutableFile(atPath: path) { return path }
-        }
-        return "/bin/zsh"
-    }
-
-    /// The words that make `shell` print its PATH between two marks, started as a terminal starts it (login and
-    /// interactive: nvm, fnm and the like are set up in .zshrc); nil for a shell Aris doesn't know how to ask.
-    static func arguments(shell: String) -> [String]? {
-        switch (shell as NSString).lastPathComponent {
-        case "zsh", "bash", "sh", "dash", "ksh":
-            return ["-l", "-i", "-c", "printf '\\n%s%s%s\\n' '\(marker)' \"$PATH\" '\(marker)'"]
-        case "fish":
-            return ["-l", "-i", "-c", "printf '\\n%s%s%s\\n' '\(marker)' (string join : $PATH) '\(marker)'"]
-        default:
-            return nil
-        }
-    }
-
-    /// Starts the shell and reads its PATH: nil when it couldn't start, ran past `timeout`, or printed no PATH.
-    static func ask(shell: String, timeout: TimeInterval, environment: [String: String] = ProcessInfo.processInfo.environment) -> [String]? {
-        guard let arguments = arguments(shell: shell) else { return nil }
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        // No terminal, no stdin: a start-up file that asks something gets its end at once and can't hold the agent.
-        var asked = environment
-        asked["HOME"] = home
-        asked["USER"] = NSUserName()
-        asked["LOGNAME"] = NSUserName()
-        asked["TERM"] = "dumb"
-        let result = ArisSkillProcess.run(shell, arguments, environment: asked, directory: home, timeout: timeout, maxOutput: 64 * 1_024)
-        guard !result.timedOut else { return nil }
-        return folders(inOutput: result.stdout)
-    }
-
-    /// The folders in what the shell printed: the text between the last pair of marks, split at colons. Only absolute
-    /// paths, each once, in the shell's order; nil when there is no marked PATH.
-    static func folders(inOutput output: String) -> [String]? {
-        let pieces = output.components(separatedBy: marker)
-        guard pieces.count >= 3 else { return nil }
-        let path = pieces[pieces.count - 2]
-        guard !path.contains("\n") else { return nil }
+    /// The folders, in order: /etc/paths, each file in /etc/paths.d in name order (as path_helper reads them), then
+    /// `userFolders` that are there. Absolute paths only, each once, at most `maxFolders`. `etc`: the tests' folder.
+    static func read(home: String, etc: String = "/etc", exists: (String) -> Bool = { ArisLoginPath.isFolder($0) }) -> [String] {
+        var listed = lines(ofFile: etc + "/paths")
+        let more = ((try? FileManager.default.contentsOfDirectory(atPath: etc + "/paths.d")) ?? []).filter { !$0.hasPrefix(".") }.sorted()
+        for name in more { listed += lines(ofFile: etc + "/paths.d/" + name) }
         var seen: Set<String> = []
-        let folders = path.split(separator: ":").map(String.init)
-            .filter { $0.hasPrefix("/") && seen.insert($0).inserted }
-        return folders.isEmpty ? nil : Array(folders.prefix(maxFolders))
+        let found = (listed + userFolders(home: home).filter(exists))
+            .filter { $0.hasPrefix("/") && !$0.contains(":") && seen.insert($0).inserted }
+        return Array(found.prefix(maxFolders))
+    }
+
+    /// Where the usual installers put programs, in the order a terminal set up by them usually has them.
+    static func userFolders(home: String) -> [String] {
+        [home + "/.local/bin", home + "/bin"] + nvm(home: home) + [
+            home + "/.volta/bin", home + "/.bun/bin", home + "/.local/share/fnm/aliases/default/bin",
+            home + "/Library/Application Support/fnm/aliases/default/bin", home + "/.asdf/shims", home + "/.local/share/mise/shims",
+            home + "/Library/pnpm", home + "/.npm-global/bin", home + "/.yarn/bin", home + "/.cargo/bin", home + "/.deno/bin", home + "/go/bin",
+            "/opt/homebrew/bin", "/opt/homebrew/sbin", "/usr/local/bin",
+        ]
+    }
+
+    /// nvm's node folders, the newest version first (nvm's own default is chosen in a start-up file, never read here).
+    static func nvm(home: String) -> [String] {
+        let root = home + "/.nvm/versions/node"
+        let versions = ((try? FileManager.default.contentsOfDirectory(atPath: root)) ?? []).filter { $0.hasPrefix("v") }
+        return versions.sorted { version($0).lexicographicallyPrecedes(version($1)) }.reversed().map { root + "/" + $0 + "/bin" }
+    }
+
+    /// "v22.11.0" as numbers, for ordering.
+    private static func version(_ name: String) -> [Int] { name.dropFirst().split(separator: ".").map { Int($0) ?? 0 } }
+
+    /// A file's lines, trimmed, without blanks or comments; none when it can't be read.
+    private static func lines(ofFile path: String) -> [String] {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return [] }
+        return text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty && !$0.hasPrefix("#") }
+    }
+
+    static func isFolder(_ path: String) -> Bool {
+        var directory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: path, isDirectory: &directory) && directory.boolValue
     }
 }
 

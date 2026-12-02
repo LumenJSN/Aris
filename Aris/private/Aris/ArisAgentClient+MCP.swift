@@ -10,10 +10,38 @@
 
 import Foundation
 
+/// A remote server's sign-in as the agent says it (ArisMCPAuthStatus): never a token.
+struct ArisMCPAuth: Equatable {
+    enum State: String { case signedOut, signingIn, signedIn, expired, needsClientID, error }
+    let state: State
+    let message: String?
+    /// What to register with the service for the user's own client.
+    let redirectURI: String?
+    /// The sign-in page while Aris waits for the browser (https only), for 링크 복사 and 브라우저 다시 열기.
+    let page: URL?
+
+    init(state: State, message: String? = nil, redirectURI: String? = nil, page: URL? = nil) {
+        self.state = state
+        self.message = message
+        self.redirectURI = redirectURI
+        self.page = page
+    }
+
+    init?(_ object: Any?) {
+        guard let object = object as? [String: Any], let raw = object["state"] as? String, let state = State(rawValue: raw) else { return nil }
+        self.state = state
+        message = object["message"] as? String
+        redirectURI = object["redirectURI"] as? String
+        page = (object["page"] as? String).flatMap(URL.init(string:)).flatMap { $0.scheme?.lowercased() == "https" ? $0 : nil }
+    }
+}
+
 /// One service row as the agent describes it (never a secret).
 struct ArisMCPServiceRow: Identifiable, Equatable {
     struct Tool: Equatable {
         let name: String
+        /// The server's own title for it (MCP `title` or `annotations.title`), when it gave one.
+        var title: String?
         /// "read", "write" or "unknown" (ArisMCPKind).
         let kind: String
     }
@@ -32,6 +60,8 @@ struct ArisMCPServiceRow: Identifiable, Equatable {
     /// What the last connection listed; nil before any.
     let tools: [Tool]?
     let error: String?
+    /// A remote server that signs in with OAuth: where its sign-in is (nil: a server that doesn't).
+    var auth: ArisMCPAuth?
 
     init?(_ object: [String: Any]) {
         guard let id = object["id"] as? String, let name = object["name"] as? String else { return nil }
@@ -45,9 +75,10 @@ struct ArisMCPServiceRow: Identifiable, Equatable {
         hasSecret = object["hasSecret"] as? Bool ?? false
         composio = object["composio"] as? Bool ?? false
         tools = (object["tools"] as? [[String: Any]]).map { list in
-            list.compactMap { tool in (tool["name"] as? String).map { Tool(name: $0, kind: tool["kind"] as? String ?? "unknown") } }
+            list.compactMap { tool in (tool["name"] as? String).map { Tool(name: $0, title: tool["title"] as? String, kind: tool["kind"] as? String ?? "unknown") } }
         }
         error = object["error"] as? String
+        auth = ArisMCPAuth(object["auth"])
     }
 }
 
@@ -106,6 +137,35 @@ extension ArisAgentClient {
         case .success(let object): return (object["ok"] as? Bool ?? false, object["message"] as? String ?? "")
         case .failure(let problem): return (false, problem.text)
         }
+    }
+
+    /// Signs in to a remote server in the user's browser; answers when the sign-in ends (the agent waits up to 5 minutes).
+    static func signInMCPService(_ id: String, clientID: String?, clientSecret: String?) async -> Result<ArisMCPAuth, MCPProblem> {
+        defer { ArisReachableServices.shared.forget() }
+        var body: [String: Any] = ["op": "signIn", "id": id]
+        if let clientID, !clientID.isEmpty { body["clientId"] = clientID }
+        if let clientSecret, !clientSecret.isEmpty { body["clientSecret"] = clientSecret }
+        return await sendMCP(body, timeout: 330).map { ArisMCPAuth($0["auth"]) ?? ArisMCPAuth(state: .error) }
+    }
+
+    static func signOutMCPService(_ id: String) async -> Result<ArisMCPAuth, MCPProblem> {
+        defer { ArisReachableServices.shared.forget() }
+        return await sendMCP(["op": "signOut", "id": id], timeout: 30).map { ArisMCPAuth($0["auth"]) ?? ArisMCPAuth(state: .signedOut) }
+    }
+
+    static func cancelMCPSignIn(_ id: String) async {
+        _ = await sendMCP(["op": "cancelSignIn", "id": id])
+    }
+
+    static func mcpSignInStatus(_ id: String) async -> ArisMCPAuth? {
+        guard case .success(let object) = await sendMCP(["op": "authStatus", "id": id]) else { return nil }
+        return ArisMCPAuth(object["auth"])
+    }
+
+    /// The server's icon from its own site (the agent fetches it once and keeps it), nil when it has none.
+    static func mcpServiceIcon(_ id: String) async -> Data? {
+        guard case .success(let object) = await sendMCP(["op": "icon", "id": id], timeout: 30), let text = object["icon"] as? String else { return nil }
+        return Data(base64Encoded: text).flatMap { $0.count <= 200 * 1_024 ? $0 : nil }
     }
 
     struct MCPProblem: Error { let text: String }

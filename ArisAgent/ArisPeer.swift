@@ -12,6 +12,11 @@
 //  identifier by this helper's own team (ArisOrigin+Signature). It used to be whatever bundle id macOS's list of
 //  running apps reported, which any bundle that calls itself com.lumenjsn.aris gets (security review 4, M5).
 //
+//  While the rollout's switch is off that old answer is still taken, and written down, except on the routes that
+//  answer a card or a gate or change what one lets through (`strictRoutes`, security review 2026-11-29, finding 3):
+//  there the app is known by its signature alone, by this helper's own signer (its team, or without one its very
+//  certificate: ArisOrigin+Signer), whatever the switch says.
+//
 
 import AppKit
 import Darwin
@@ -55,8 +60,21 @@ enum ArisPeer {
         return ""
     }
 
+    /// The routes where the app is known by its signature alone, now (finding 3): each answers a card (/confirm, an
+    /// undo's yes, a teammate's launch), changes a gate or what it allows (/permissions, /trust, /mcp's servers,
+    /// /skills, /teammates, the app's switches and its vouch on /ask, /warm and /health, a routine's step), or acts or
+    /// reads with Aris's own grants on the app's word (/insert, /paste, /look). Every other app-only route keeps the
+    /// rollout's rule and its "would refuse" line.
+    static let strictRoutes: Set<String> = ["/confirm", "/mcp", "/permissions", "/trust", "/undo", "/skills", "/teammates",
+                                             "/ask", "/warm", "/health", "/routine-step", "/insert", "/paste", "/look", "/teammate"]
+
+    /// Whether the app-only check of `route` (with or without its leading slash) is the strict one.
+    static func isStrict(_ route: String) -> Bool { strictRoutes.contains(route.hasPrefix("/") ? route : "/" + route) }
+
     /// The app's id when process `pid` is signed as the Aris app (and is not one of the helper programs); else nil.
-    static func bundleId(pid: Int32) -> String? {
+    /// `strict`: by its signature alone, by this helper's own signer, whatever the rollout's switch (strictRoutes).
+    static func bundleId(pid: Int32, strict: Bool = false) -> String? {
+        guard !strict else { return strictBundleId(pid: pid) }
         let signed = ArisOrigin.isSigned(pid, as: [appBundleId])
         // Until the new checks are enforced (ArisRollout), a process the signature does not show as the app is still
         // taken by what macOS's list of running apps calls it, as before, and that is written down.
@@ -64,6 +82,16 @@ enum ArisPeer {
         let counted = countedBundleId(reported: appId(isSignedAsApp: signed, listed: listed, enforcing: ArisRollout.enforcing), program: ArisOrigin.program(of: pid))
         if !signed, counted == appBundleId { ArisRollout.wouldRefuse("a process as the Aris app: its signature does not say so (pid \(pid))") }
         return counted
+    }
+
+    /// The app's id on a strict route: only from the process's own signature by this helper's signer; what it calls
+    /// itself is never asked, only written down when it claims to be the app.
+    static func strictBundleId(pid: Int32) -> String? {
+        let signed = ArisOrigin.isSignedBySigner(pid, as: [appBundleId])
+        if !signed, NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == appBundleId {
+            ArisRollout.refused("a process that calls itself the Aris app on a strict route: its signature does not say so (pid \(pid))")
+        }
+        return countedBundleId(reported: signedId(isSignedAsApp: signed), program: ArisOrigin.program(of: pid))
     }
 
     /// The id a process counts under: the app's when its signature says so; while the new checks are not enforced,
@@ -89,14 +117,15 @@ enum ArisPeer {
 
     /// Nil when the caller of a connection from `remotePort` to the agent's `agentPort` is the Aris app named by `pid`
     /// and `started`, and not the connection that asked for a launch (`requesterPort`); else the first check that failed.
-    static func failure(pid: Int32?, started: Double?, remotePort: UInt16?, agentPort: UInt16, requesterPort: UInt16?) -> Failure? {
+    /// `strict`: the app known by its signature alone (strictRoutes).
+    static func failure(pid: Int32?, started: Double?, remotePort: UInt16?, agentPort: UInt16, requesterPort: UInt16?, strict: Bool = false) -> Failure? {
         guard let pid, let remotePort else { return .noClaim }
-        return ArisTeammateGate.appCheck(alive: ArisTaskEnd.isAlive(pid: pid, started: started), bundleId: bundleId(pid: pid),
+        return ArisTeammateGate.appCheck(alive: ArisTaskEnd.isAlive(pid: pid, started: started), bundleId: bundleId(pid: pid, strict: strict),
                                          ownsSocket: owns(pid: pid, localPort: remotePort, remotePort: agentPort),
                                          sameConnection: requesterPort == remotePort)
     }
 
-    static func isApp(pid: Int32?, started: Double?, remotePort: UInt16?, agentPort: UInt16, requesterPort: UInt16?) -> Bool {
-        failure(pid: pid, started: started, remotePort: remotePort, agentPort: agentPort, requesterPort: requesterPort) == nil
+    static func isApp(pid: Int32?, started: Double?, remotePort: UInt16?, agentPort: UInt16, requesterPort: UInt16?, strict: Bool = false) -> Bool {
+        failure(pid: pid, started: started, remotePort: remotePort, agentPort: agentPort, requesterPort: requesterPort, strict: strict) == nil
     }
 }

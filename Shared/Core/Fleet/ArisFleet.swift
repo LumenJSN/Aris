@@ -146,7 +146,9 @@ struct ArisFleetText: Equatable, Codable, Sendable {
 struct ArisFleetPermission: Equatable, Codable, Sendable {
     enum Kind: String, Codable, Sendable { case tool, question, plan }
     let tool: String
-    /// The call's main argument (the command, the file, the address), for the spoken summary only.
+    /// The call's main argument (the command, the file, the address), for the spoken summary only: whole up to what a
+    /// card shows (`longestShown`), so the summary of a request Aris may allow reads all of it (security review 2026-12-01,
+    /// finding 16: it read a silent 4,000-character start).
     let detail: String
     let kind: Kind
     /// The request exactly: an answer is applied only to the very request the owner saw.
@@ -160,7 +162,7 @@ struct ArisFleetPermission: Equatable, Codable, Sendable {
     static func make(tool: String, input: [String: Any], kind: Kind) -> ArisFleetPermission {
         let main = ["command", "file_path", "path", "url", "pattern"].lazy.compactMap { input[$0] as? String }.first { !$0.isEmpty }
         let shown = render(input)
-        return ArisFleetPermission(tool: tool, detail: String((main ?? shown ?? "").prefix(4_000)), kind: kind,
+        return ArisFleetPermission(tool: tool, detail: String((main ?? shown ?? "").prefix(longestShown)), kind: kind,
                                    fingerprint: shown.map { fingerprint(tool: tool, shown: $0) } ?? fingerprint(tool: tool, bytes: canonical(input)),
                                    shown: shown)
     }

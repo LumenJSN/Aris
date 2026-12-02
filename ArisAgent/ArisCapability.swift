@@ -179,6 +179,8 @@ enum ArisCapabilities {
         row("files find", "<words> [--kind pdf|image|doc] [--in <folder>]", .reads, .readJudge, .outsideText, example: "files find 계약서 --kind pdf"),
         row("files read", "<path> | --shelf [<name words>] | --finder", .reads, .readJudge, .outsideText, example: "files read /Users/x/a.pdf"),
         row("obsidian search", "<words>", .reads, .readJudge, .outsideText, example: "obsidian search 일기"),
+        row("obsidian list", "[--limit N]", .reads, .readJudge, .outsideText),
+        row("obsidian check", "", .reads, .readJudge, .outsideText),
         row("maps directions", "<from> <to> (opens Maps)", .acts, .actionTool, .outsideText, example: "maps directions here 강남역", effect: .changeReversible),
         row("maps search", "<place> (opens Maps)", .acts, .actionTool, .outsideText, example: "maps search 카페", effect: .changeReversible),
         row("maps directions --json", "<from> <to> (a lookup; nothing opens)", .reads, .readJudge, .outsideText, example: "maps directions here 강남역 --json"),

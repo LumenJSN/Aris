@@ -278,7 +278,7 @@ final class ArisMindRemote: ArisTrustDeciding, @unchecked Sendable {
     }
 
     static func livePost(_ body: [String: Any], wait: TimeInterval) -> [String: Any]? {
-        guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351" + ArisMindRoute.path),
+        guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351" + ArisMindRoute.path), ArisOrigin.tokenMayGo(to: url),
               let data = try? JSONSerialization.data(withJSONObject: body) else { return nil }
         var request = URLRequest(url: url, timeoutInterval: wait)
         request.httpMethod = "POST"

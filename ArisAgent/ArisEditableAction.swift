@@ -136,9 +136,10 @@ struct ArisEditableAction: Equatable {
 
     // MARK: - Judging the change
 
-    /// Why a change needs a fresh yes; nil when the yes the user gave covers it.
-    static func raise(from base: ArisEditableAction, to edited: ArisEditableAction) -> String? {
-        if base.value("to") != edited.value("to") { return "받는 사람이 바뀌어서 한 번 더 확인할게요." }
+    /// Why a change needs a fresh yes; nil when the yes the user gave covers it. `picked`: the new recipient is the one the user
+    /// picked on this card from its recipient check (ArisRecipientPicks), so it is no new recipient to ask about.
+    static func raise(from base: ArisEditableAction, to edited: ArisEditableAction, picked: Bool = false) -> String? {
+        if base.value("to") != edited.value("to"), !picked { return "받는 사람이 바뀌어서 한 번 더 확인할게요." }
         let before = Set(base.fields.filter { $0.role == .text }.flatMap { links(in: $0.value) })
         let after = Set(edited.fields.filter { $0.role == .text }.flatMap { links(in: $0.value) })
         if !after.isSubset(of: before) { return "링크가 들어가서 한 번 더 확인할게요." }
@@ -170,9 +171,9 @@ struct ArisEditableAction: Equatable {
     /// applies (money, a mail it can't show); `asksUser`: the change crosses a line that is the user's card every time and
     /// the card he answered didn't (a deletion, something that looks like a send): asked afresh, never refused.
     static func verdict(base: ArisEditableAction, edited: ArisEditableAction, risk: ArisRisk, baseRisk: ArisRisk,
-                        hardLine: Bool, asksUser: Bool = false) -> ArisEditVerdict {
+                        hardLine: Bool, asksUser: Bool = false, picked: Bool = false) -> ArisEditVerdict {
         if hardLine || risk == .never { return .refuse("고친 내용은 할 수 없는 일이라 하지 않았어요.") }
-        if let why = raise(from: base, to: edited) { return .reask(why) }
+        if let why = raise(from: base, to: edited, picked: picked) { return .reask(why) }
         if asksUser { return .reask("고친 내용은 꼭 확인받는 일이라 한 번 더 확인할게요.") }
         if rank(risk) > rank(baseRisk) { return .reask("고친 내용은 더 조심할 일이라 한 번 더 확인할게요.") }
         return .run
@@ -180,8 +181,10 @@ struct ArisEditableAction: Equatable {
 
     /// What Aris says once it ran the changed command (`status` nil: it didn't start, or was stopped at the time limit,
     /// so it may have gone out).
-    /// `english`: for a request in English (ArisGateWords: audit gate-24).
-    func outcome(status: Int32?, error: String, english: Bool = false) -> String {
+    /// `english`: for a request in English (ArisGateWords: audit gate-24). `picked`: the name of the person the owner picked
+    /// on the card's recipient check, when that pick was the only change: the outcome names them, as a plain send.
+    func outcome(status: Int32?, error: String, english: Bool = false, picked: String? = nil) -> String {
+        if let picked, status == 0, kind == .message { return english ? "Sent it to \(picked)." : "\(picked)한테 보냈어요." }
         if english { return englishOutcome(status: status, error: error) }
         guard let status else {
             return kind == .message ? "고친 내용으로 보내다가 시간이 다 돼서 멈췄어요. 보냈는지 확인해 주세요."
@@ -228,6 +231,9 @@ struct ArisEditableAction: Equatable {
         let rest = answer.trimmingCharacters(in: .whitespacesAndNewlines)
         return outcomes.joined(separator: "\n\n") + (rest.isEmpty ? "" : "\n\n" + rest)
     }
+
+    /// The outcome as the AI is told it when the owner picked the recipient: no name or handle from Contacts (security review M3).
+    static let pickedForBrain = "It was sent to the person the owner picked on the card."
 
     /// What the AI is told once its call was declined because the agent ran the user's changed card itself (turn/steer), so
     /// it neither tries again nor tells the user it was refused.

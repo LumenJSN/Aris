@@ -39,9 +39,13 @@ extension ArisMCPSecretStore {
 final class ArisMCPKeychain: ArisMCPSecretStore {
     static let service = "com.lumenjsn.aris.mcp"
     let service: String
+    /// When a new item may be read: after the first unlock; the sign-ins' tokens on this Mac only (never in a backup
+    /// restored to another one).
+    let accessible: CFString
 
-    init(service: String = ArisMCPKeychain.service) {
+    init(service: String = ArisMCPKeychain.service, accessible: CFString = kSecAttrAccessibleAfterFirstUnlock) {
         self.service = service
+        self.accessible = accessible
     }
 
     /// The Keychain query for one server's secret.
@@ -79,7 +83,7 @@ final class ArisMCPKeychain: ArisMCPSecretStore {
             var item = Self.query(service: service, id: id)
             item[kSecValueData as String] = data
             item[kSecAttrLabel as String] = "Aris – MCP \(id)"
-            item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
+            item[kSecAttrAccessible as String] = accessible
             status = SecItemAdd(item as CFDictionary, nil)
         }
         guard status == errSecSuccess else {

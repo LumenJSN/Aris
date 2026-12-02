@@ -372,6 +372,8 @@ enum ArisAgentClient {
             body["edits"] = edited.edits
             body["shown"] = edited.shown
         }
+        // jv-recipient: who the card's recipient check settled on, and how (the agent takes a pick only when it fits).
+        if let recipient = ArisRecipientLedger.take(id), allow { body["recipient"] = recipient.json }
         request.httpBody = try? JSONSerialization.data(withJSONObject: body)
         let response = try? await ArisNoStore.session.data(for: request).1
         return ArisConfirmResult.from(status: (response as? HTTPURLResponse)?.statusCode)

@@ -256,7 +256,7 @@ final class ArisHandsServer: @unchecked Sendable {
     static func liveJudge(environment: [String: String]) -> (ArisReadCall) -> ArisReadVerdict {
         { call in
             guard let path = environment[ArisMCPTurnCredential.environmentKey], path.hasPrefix("/"), let turn = credential(path), !turn.isEmpty,
-                  let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/mcp-tool") else { return .blocked(.undecided) }
+                  let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/mcp-tool"), ArisOrigin.tokenMayGo(to: url) else { return .blocked(.undecided) }
             let wait = ArisReadGate.timeout + 8
             var request = URLRequest(url: url, timeoutInterval: wait)
             request.httpMethod = "POST"

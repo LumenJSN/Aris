@@ -37,7 +37,7 @@ func desktopCall(_ args: [String], text: String?) {
     var body: [String: Any] = ["turn": turn, "words": args]
     if let text { body["text"] = text }
     body = mindPassed(body, environment: ProcessInfo.processInfo.environment)
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-tool") else { fail("Aris's agent isn't set up (no token)") }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/desktop-tool"), ArisOrigin.tokenMayGo(to: url) else { fail("Aris's agent isn't set up (no token)") }
     // A card waits up to ten minutes for a background job, a minute in a conversation; an install downloads first.
     let wait: TimeInterval = 780
     var request = URLRequest(url: url, timeoutInterval: wait)

@@ -15,7 +15,7 @@ Security problems go through the private form instead; see [SECURITY.md](SECURIT
 
 ## Building
 
-You need an Apple silicon Mac with macOS 14 or later and Xcode 26 or later.
+You need a Mac with Apple silicon or Intel, macOS 14 or later and Xcode 26 or later.
 
 ```sh
 ./Scripts/build.sh                 # builds build/Aris.app (ad-hoc signed)

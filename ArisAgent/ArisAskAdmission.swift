@@ -11,6 +11,11 @@ import Foundation
 import Network
 
 enum ArisAskAdmission {
+    /// Whether POST /ask refuses its caller (security review 2026-12-01, finding 3): anyone but the Aris app itself, known
+    /// by its signature (ArisPeer, strict), starts no turn. A token holder's text ran on the user's own conversation, was
+    /// judged as their words by the read judge, and had the answers streamed back to it.
+    static func refusesCaller(_ peerFailure: ArisPeer.Failure?) -> Bool { peerFailure != nil }
+
     static func proceeds(state: NWConnection.State, cancelled: Bool) -> Bool {
         guard !cancelled, case .ready = state else { return false }
         return true

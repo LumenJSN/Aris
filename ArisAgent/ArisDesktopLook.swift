@@ -44,8 +44,12 @@ extension ArisDesktopSession {
         switch answer.pick {
         case .mark(let id):
             guard let element = look.element(id: id) else { return .failed("The vision brain picked a mark that isn't in the window.") }
-            // In a sending app the control the vision brain chose is shown to the user before it is pressed (I10).
-            if target.sending, !consent(Self.spotCard, detail: Self.spotDetail(element.label, role: element.role, in: look, request: request, english: english)) {
+            // The control the vision brain chose is named on its own card before it is pressed, in every app (I10 asked it in
+            // a sending app only; security review 2026-12-01, finding 26: the click-at card said only what was looked for).
+            // A job's own card covers it only where it covers a picked spot: a labelled text control of a document app.
+            let covered = !target.sending && basis.cardYes
+                && ArisDesktopBatch.spotCovered(element, at: element.centre, in: look, target: target, webAncestor: engine.apps.focusedInWebArea(pid: target.pid))
+            guard covered || consent(Self.spotCard, detail: Self.spotDetail(element.label, role: element.role, in: look, request: request, english: english)) else {
                 return .failed(consentRefusal)
             }
             let before = windowIds

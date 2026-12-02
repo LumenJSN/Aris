@@ -656,7 +656,8 @@ final class ArisClaudeDriver: ArisBrainDriver {
                             judgedWeb[id] = read
                         }
                     }
-                    // What marks the turn (R1: an ordinary web search on a clean turn doesn't).
+                    // What this driver counts as brought in here (R1: not an ordinary web search on a clean turn, which its
+                    // hook marks instead, ArisTurnGate: security review 2026-12-01, finding 13).
                     let bringsIn = Self.bringsInOutside(call, tools: tools, handsOff: !handsFree)
                     if bringsIn, sealed || task || !(call.name == "WebSearch" || call.name == "WebFetch") { broughtInHere = true }
                     // Seen before the tool runs: its result is outside content from here on.

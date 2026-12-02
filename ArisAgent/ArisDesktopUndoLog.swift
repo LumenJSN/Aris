@@ -119,7 +119,10 @@ enum ArisDesktopUndoLog {
             }
             entries[index].undone = true
             save(entries)
-            return (200, json(["summary": entry.summary, "undid": (mark.erased != nil ? "restored\t" : "typed\t") + entry.app]))
+            // What came back, as the row named it: an erase's text, a replace's, or the typing gone (eighteenth VM run, E1u:
+            // the undo of "글 지움: TextEdit" was said as a replace's).
+            let kind = mark.erased == nil ? "typed" : action(entry.summary) == "removed" ? "erased" : "restored"
+            return (200, json(["summary": entry.summary, "undid": kind + "\t" + entry.app]))
         }
     }
 

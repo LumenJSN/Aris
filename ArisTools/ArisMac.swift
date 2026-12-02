@@ -174,7 +174,7 @@ func askAgentToAct(words: [String], turn: String) -> Never {
 
 /// Posts a handed-off call to the agent and ends with its answer: its output printed, its status this program's.
 private func askAgent(route: String, body: [String: Any]) -> Never {
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/\(route)") else {
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/\(route)"), ArisOrigin.tokenMayGo(to: url) else {
         fail("Aris's agent isn't set up (no token)")
     }
     // A job's card waits ten minutes, a conversation's a minute and the countdown; then the call itself (a send, or a
@@ -244,11 +244,11 @@ func openLink(_ args: [String]) {
 
 func openFolder(_ args: [String]) {
     let path = NSString(string: args.joined(separator: " ")).expandingTildeInPath
-    var isFolder: ObjCBool = false
-    guard !path.contains(".app"), FileManager.default.fileExists(atPath: path, isDirectory: &isFolder), isFolder.boolValue else {
-        fail("usage: folder <a folder that exists>")
-    }
-    run("/usr/bin/open", [path])
+    // Followed through its links, and never an app or another bundle, or a folder inside one, however it is spelled or
+    // reached (a link with a plain name, Viewer.APP): opening one would run it (security review 2026-12-01, finding 5).
+    // Shown in a Finder window, never handed to `open`, which launches a bundle it is given.
+    guard let folder = ArisSealedTools.showableFolder(path) else { fail(ArisSealedTools.folderRefusal(path) ?? ArisSealedTools.folderUsage) }
+    guard NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: folder.path) else { fail("Finder couldn't show \(path)") }
     print("opened \(path)")
 }
 

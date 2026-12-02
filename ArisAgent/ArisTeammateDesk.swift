@@ -162,7 +162,7 @@ final class ArisTeammateDesk {
     func decide(_ id: String, allow: Bool, pid: Int32?, started: Double?, detail: String?, full: String?, on connection: NWConnection) -> Answer {
         guard let question = questions[id] else { return .unknown }
         if let failure = ArisPeer.failure(pid: pid, started: started, remotePort: Self.remotePort(of: connection), agentPort: port.rawValue,
-                                          requesterPort: question.requesterPort) {
+                                          requesterPort: question.requesterPort, strict: ArisPeer.isStrict("/confirm")) {
             audit(["answer": "refused (\(failure.rawValue))", "question": id])
             return .refused
         }

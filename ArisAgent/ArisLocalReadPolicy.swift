@@ -23,7 +23,8 @@ enum ArisLocalReadPolicy {
         "notes": ["recent", "search"],
         // `read`: one file's text (a path, or the files on the shelf or selected in Finder: ArisFileText).
         "files": ["find", "read"],
-        "obsidian": ["search"],
+        // `list`: note names, newest first; `check`: whether each vault can be read (ArisObsidianRead).
+        "obsidian": ["search", "list", "check"],
         // The user's Devin sessions, read only from Devin's own records (ArisDevinRead): what they were asked and answered.
         "devin": ["sessions"],
     ]

@@ -546,35 +546,6 @@ struct ArisEmptyRow: View {
     }
 }
 
-/// Words with a soft light passing over them every 2.4 s (the measured shimmer) while
-/// something is on its way: one sweep, nothing blinks. Under Reduce Motion, and offscreen, the words are still.
-struct ArisShimmerText: View {
-    @Environment(\.arisPalette) private var palette
-    @Environment(\.arisSettingsStill) private var still
-    let text: String
-    @State private var sweep = false
-
-    var body: some View {
-        let words = Text(text).font(.system(size: 13))
-        words.foregroundStyle(palette.desc)
-            .overlay {
-                if !still && !ArisSettingsMotion.reduced {
-                    GeometryReader { proxy in
-                        LinearGradient(colors: [.clear, palette.title, .clear], startPoint: .leading, endPoint: .trailing)
-                            .frame(width: proxy.size.width * 0.5)
-                            .offset(x: sweep ? proxy.size.width * 1.2 : -proxy.size.width * 0.7)
-                    }
-                    .mask(words)
-                    .allowsHitTesting(false)
-                }
-            }
-            .onAppear {
-                guard !still, !ArisSettingsMotion.reduced else { return }
-                withAnimation(.linear(duration: 2.4).repeatForever(autoreverses: false)) { sweep = true }
-            }
-    }
-}
-
 /// The control at a row's end.
 struct ArisRowControl: View {
     @Environment(\.arisPalette) private var palette

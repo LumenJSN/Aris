@@ -9,6 +9,7 @@
 //  no new look.
 //
 
+import AppKit
 import SwiftUI
 
 @MainActor
@@ -33,6 +34,16 @@ final class ArisServicesModel: ObservableObject {
     @Published var tokenName = ""
     @Published var formError: String?
     @Published var editing: String?
+    /// A remote server's sign-in (ArisServicesModel+SignIn): its sheet, the user's own client while they types it, the
+    /// servers waiting on the browser, and the icons their sites gave.
+    @Published var signInFor: String?
+    @Published var clientFormFor: String?
+    @Published var clientID = ""
+    @Published var clientSecret = ""
+    @Published var clientError: String?
+    @Published var waiting: Set<String> = []
+    @Published var icons: [String: NSImage] = [:]
+    var iconsAsked: Set<String> = []
     var toast: (String) -> Void = { ArisSettingsOverlay.shared.show($0) }
     /// The same toast with the red mark: something that did not happen.
     var fail: (String) -> Void = { ArisSettingsOverlay.shared.show($0, tone: .bad) }
@@ -196,13 +207,22 @@ struct ArisComposioRow: View {
     }
 }
 
-/// One MCP server: its name and on/off, what it is, its tools, 연결 테스트, 바꾸기 and 지우기.
+/// One MCP server: its name and on/off, what it is, its tools, 연결 테스트, 바꾸기 and 지우기. A remote server that signs
+/// in with OAuth shows its sign-in instead: a status chip and one button that opens the sign-in sheet (option B).
 struct ArisMCPServerRow: View {
     @Environment(\.arisPalette) private var palette
     let row: ArisMCPServiceRow
     @ObservedObject var model: ArisServicesModel
 
     var body: some View {
+        if row.auth != nil, !row.hasSecret {
+            ArisMCPSignInRow(row: row, model: model)
+        } else {
+            plain
+        }
+    }
+
+    private var plain: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(alignment: .center, spacing: 12) {
                 ArisIconTile(row.transport == "stdio" ? "terminal" : "network", size: 36)

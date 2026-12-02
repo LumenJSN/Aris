@@ -11,6 +11,11 @@
 //        "composio" {"key"?: "ck_…"}                   ->  {} or {"error"} (a key saves it; none removes Composio)
 //        "remove" {"id"} | "enable" {"id", "on"}       ->  {} or {"error"}
 //        "test" {"id"}                                 ->  {"ok": bool, "message"}
+//        "signIn" {"id", "clientId"?, "clientSecret"?}  ->  {"auth": status} when it ends (the user signs in in their browser;
+//                up to 5 minutes; "cancelSignIn" {"id"} ends it at once)
+//        "signOut" {"id"} | "authStatus" {"id"}        ->  {"auth": {"state": signedOut|signingIn|signedIn|expired|
+//                needsClientID|error, "message"?, "redirectURI"?}}  (never a token)
+//        "icon" {"id"}                                 ->  {"icon": base64 PNG/ICO/JPEG/GIF/WebP} or {}
 //    POST /mcp-tool {"op": "list"|"call", "turn", "service"?, "tool"?, "arguments"? | "pairs"?}  (aris-tools, from
 //        inside a brain's turn: ArisMCPCaller)  ->  {"status": n, "output": "…"} for aris-tools to print
 //    POST /mcp-tool {"op": "judge", "turn", "tool", "arguments"}  (a Claude's hook asking the read judge, from the same
@@ -248,6 +253,31 @@ enum ArisMCPRoutes {
         }
     }
 
+    /// The sign-in ops of POST /mcp (ArisMCPHub+OAuth). The audit says what happened, never a token or a client secret.
+    private static func signInRoute(_ op: String, id: String, object: [String: Any], hub: ArisMCPHub, audit: @escaping (String) -> Void,
+                                    reply: @escaping (String, Data) -> Void) {
+        switch op {
+        case "signIn":
+            let clientID = (object["clientId"] as? String).flatMap { $0.count <= 1_024 ? $0 : nil }
+            let clientSecret = (object["clientSecret"] as? String).flatMap { $0.count <= 8_192 ? $0 : nil }
+            hub.signIn(id: id, clientID: clientID, clientSecret: clientSecret) { status in
+                audit("sign-in to a service: \(status.state.rawValue)")
+                reply("200 OK", json(["auth": status.row]))
+            }
+        case "signOut":
+            let status = hub.signOut(id: id)
+            audit("signed out of a service")
+            reply("200 OK", json(["auth": status.row]))
+        case "cancelSignIn":
+            hub.cancelSignIn(id: id)
+            reply("200 OK", json(["auth": hub.authStatus(id: id).row]))
+        case "authStatus":
+            reply("200 OK", json(["auth": hub.authStatus(id: id).row]))
+        default:
+            reply("200 OK", json(hub.icon(id: id).map { ["icon": $0.base64EncodedString()] } ?? [:]))
+        }
+    }
+
     /// POST /mcp, after the app was checked to be itself. Off the server queue: the Keychain and a test can take seconds.
     static func settings(_ object: [String: Any], reply: @escaping (String, Data) -> Void) {
         DispatchQueue.global(qos: .userInitiated).async {
@@ -295,6 +325,9 @@ enum ArisMCPRoutes {
                 guard let id = object["id"] as? String else { return reply("400 Bad Request", json([:])) }
                 let (ok, message) = hub.test(id)
                 reply("200 OK", json(["ok": ok, "message": message]))
+            case "signIn", "signOut", "cancelSignIn", "authStatus", "icon":
+                guard let id = object["id"] as? String, ArisMCPConfig.isId(id) else { return reply("400 Bad Request", json([:])) }
+                signInRoute(object["op"] as? String ?? "", id: id, object: object, hub: hub, audit: audit, reply: reply)
             default:
                 reply("400 Bad Request", json([:]))
             }

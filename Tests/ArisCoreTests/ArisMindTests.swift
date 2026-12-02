@@ -152,6 +152,24 @@ final class ArisMindTests: XCTestCase {
         XCTAssertEqual(turn.history, [.owner("안녕"), .assistant(text: "안녕하세요", calls: [])])
     }
 
+    /// VM soak 2026-11-27: "…검색해 드릴게요.검색이 지금 되지 않네요." The round after a call starts its text with a space
+    /// when a sentence ended before it; the pieces inside a round, and the conversation kept, are the model's own.
+    func testARoundAfterACallIsJoinedWithASpaceAfterASentence() {
+        let judge = Judge(effects: effects, home: home)
+        judge.owner("비교해 줘")
+        let provider = Scripted([.init(text: ["검색해 ", "드릴게요."], calls: [call("c1", "web_fetch", ["url": "https://example.com"])]),
+                                 .init(text: ["검색이", " 지금 되지 않네요."], calls: [call("c2", "read_file", ["path": "/Users/a.txt"])]),
+                                 .init(text: ["\n\n두 제품은 비슷해요."], end: .done(.endTurn))])
+        var out: [ArisMindOutput] = []
+        let turn = loop(provider, judge).turn(system: "", history: [], owner: "비교해 줘") { out.append($0) }
+        XCTAssertEqual(out, [.delta("검색해 "), .delta("드릴게요."), .delta(" 검색이"), .delta(" 지금 되지 않네요."), .delta("\n\n두 제품은 비슷해요.")])
+        let shown = out.map { if case .delta(let text) = $0 { text } else { "" } }.joined()
+        XCTAssertEqual(shown, "검색해 드릴게요. 검색이 지금 되지 않네요.\n\n두 제품은 비슷해요.")
+        XCTAssertEqual(turn.end, .answered("\n\n두 제품은 비슷해요."))
+        XCTAssertEqual(turn.history[1], .assistant(text: "검색해 드릴게요.", calls: [call("c1", "web_fetch", ["url": "https://example.com"])]))
+        XCTAssertEqual(turn.history[3], .assistant(text: "검색이 지금 되지 않네요.", calls: [call("c2", "read_file", ["path": "/Users/a.txt"])]))
+    }
+
     func testObserveRunsWithoutAskingAndItsResultGoesBack() {
         let judge = Judge(effects: effects, home: home)
         judge.owner("내일 일정 알려줘")

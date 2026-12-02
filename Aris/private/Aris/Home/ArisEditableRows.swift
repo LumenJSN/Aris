@@ -61,6 +61,13 @@ final class ArisCardEditor: ObservableObject {
         changedAt = Self.now
     }
 
+    /// The recipient check's settled handle (ArisRecipientDesk) on the card's own recipient field: no highlighter and no
+    /// click hold of a typed change (the card's own still hold covers the rows moving).
+    func preset(_ key: String, _ value: String) {
+        guard values[key] != value, fields.contains(where: { $0.key == key && $0.role == .recipient && !$0.fixed }) else { return }
+        values = values.merging([key: value]) { $1 }
+    }
+
     func revise(_ change: [String: String]) {
         values = values.merging(change) { $1 }
         revised = Set(change.keys)
@@ -73,6 +80,8 @@ struct ArisEditableRows: View {
     /// The card is drawn in English (ArisConfirmCard): the fields' labels and the hints with it.
     var english = false
     @ObservedObject private var editor = ArisCardEditor.shared
+    /// The recipient check (jv-recipient): its field is drawn as the check's rows, never as a value to type.
+    @ObservedObject private var recipients = ArisRecipientDesk.shared
     /// The field being typed in.
     @State private var editing: String?
     @FocusState private var focused: String?
@@ -86,7 +95,12 @@ struct ArisEditableRows: View {
         let values = editor.values(for: question)
         VStack(alignment: .leading, spacing: 0) {
             ForEach(question.fields, id: \.key) { field in
-                row(field, value: values[field.key] ?? field.value, marked: ArisCardEdit.isMarked(field, values))
+                if let choice = recipients.choice(for: question.id), choice.target.key == field.key {
+                    ArisRecipientRows(card: question.id, label: english ? ArisCardEnglish.label(field.label) : field.label, choice: choice,
+                                      english: english, arrived: recipients.arrived(question.id))
+                } else {
+                    row(field, value: values[field.key] ?? field.value, marked: ArisCardEdit.isMarked(field, values))
+                }
             }
         }
         .onChange(of: focused) { _, now in

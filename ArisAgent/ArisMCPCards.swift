@@ -33,7 +33,7 @@ final class ArisMCPCards {
 
     /// The editable card's fields as the app draws them (a field's label is its key, as the card's text says it).
     static func fields(_ fields: [ArisMCPCardField]) -> [ArisCardField] {
-        fields.map { ArisCardField(key: $0.key, label: $0.key, role: $0.role == .recipient ? .recipient : .text, value: $0.value) }
+        fields.map { ArisCardField(key: $0.key, label: $0.label ?? $0.key, role: $0.role == .recipient ? .recipient : .text, value: $0.value, fixed: $0.fixed) }
     }
 
     /// Puts a card up: the confirmation to stream to the app. `answer` is called once: the user's yes (with their changes) or
@@ -61,10 +61,17 @@ final class ArisMCPCards {
 
     /// The user's answer from POST /confirm (the caller already checked it's the app itself).
     /// `unanswered`: the app closed the card at its limit with no answer from the user (a no that isn't their).
-    func decide(_ id: String, allow: Bool, detail: String?, full: String?, edits: [String: String], shown: String?, unanswered: Bool = false) -> Decision {
+    /// `recipient`: what the app says the user settled on the card's recipient check (jv-recipient); a yes whose changed
+    /// recipient is exactly that pick is noted for the gate that judges the change (ArisRecipientPicks).
+    func decide(_ id: String, allow: Bool, detail: String?, full: String?, edits: [String: String], shown: String?, unanswered: Bool = false,
+                recipient: ArisRecipientAttest? = nil) -> Decision {
         guard let card = lock.withLock({ waiting[id] }) else { return .unknown }
         guard ArisShownCard.matches(allow: allow, detail: detail, full: full, expectedDetail: card.detail, expectedFull: card.full,
                                     fields: card.fields, edits: allow ? edits : [:], shown: allow ? shown : nil) else { return .refused }
+        if allow, !unanswered, let recipient {
+            let field = card.fields.first { $0.key == recipient.key && $0.role == .recipient && !$0.fixed }
+            ArisRecipientPicks.shared.noteIfFits(recipient, value: field?.value, edit: edits[recipient.key])
+        }
         audit(["answer": allow ? (edits.isEmpty ? "yes" : "yes, changed on the card") : unanswered ? "unanswered" : "no", "question": id])
         return settle(id, allow ? .yes(edits) : unanswered ? .unanswered : .no) ? .decided : .unknown
     }

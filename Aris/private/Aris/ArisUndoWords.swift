@@ -61,13 +61,14 @@ enum ArisUndoWords {
 
     // MARK: - What was undone, named (seventh VM run, item 5)
 
-    /// The 200 reply's note when it says what was undone ("undid": "typed\t<app>" or "restored\t<app>" per line) or
-    /// the lesson it was part of: "undo-note:" and the fields as JSON. Nil when it says neither (the note is as before).
+    /// The 200 reply's note when it says what was undone ("undid": "typed\t<app>", "restored\t<app>" or "erased\t<app>"
+    /// per line) or the lesson it was part of: "undo-note:" and the fields as JSON. Nil when it says neither (the note is
+    /// as before).
     static let notePrefix = "undo-note:"
 
     struct Note: Equatable {
         var kept: String?
-        /// What came back: the kind ("typed", "restored") and the app.
+        /// What came back: the kind ("typed", "restored": a replace's text, "erased": an erase's text) and the app.
         var undid: [Undid]
         var lesson: String?
     }
@@ -92,7 +93,7 @@ enum ArisUndoWords {
         guard note.hasPrefix(notePrefix), let object = (try? JSONSerialization.jsonObject(with: Data(note.dropFirst(notePrefix.count).utf8))) as? [String: Any] else { return nil }
         let undid = (object["undid"] as? [String] ?? []).compactMap { code -> Undid? in
             let parts = code.split(separator: "\t", maxSplits: 1).map(String.init)
-            guard parts.count == 2, ["typed", "restored"].contains(parts[0]), !parts[1].isEmpty else { return nil }
+            guard parts.count == 2, ["typed", "restored", "erased"].contains(parts[0]), !parts[1].isEmpty else { return nil }
             return Undid(kind: parts[0], app: clean(parts[1], limit: 60))
         }
         return Note(kept: object["kept"] as? String, undid: undid, lesson: (object["lesson"] as? String).map { clean($0, limit: 60) })
@@ -113,7 +114,15 @@ enum ArisUndoWords {
     }
 
     static func undidLine(_ item: Undid, lesson: String?, korean: Bool) -> String {
-        ArisJournalWords.textUndone(app: item.app, restored: item.kind == "restored", lesson: lesson, english: !korean)
+        if item.kind == "erased" { return erasedBack(app: item.app, lesson: lesson, korean: korean) }
+        return ArisJournalWords.textUndone(app: item.app, restored: item.kind == "restored", lesson: lesson, english: !korean)
+    }
+
+    /// The undo of an erase: the text it took out of `app` is back, said as that and never as a replace's undo (eighteenth
+    /// VM run, E1u: the card said "Text erased: TextEdit" and the reply "TextEdit에 바꿔 넣은 글을 원래 글로 되돌렸어요").
+    static func erasedBack(app: String, lesson: String?, korean: Bool) -> String {
+        if let lesson { return korean ? "‘\(lesson)’ 중에 \(app)에서 지운 글을 되돌려 놓았어요." : "Put back the text I erased in \(app) for “\(lesson)”." }
+        return korean ? "\(app)에서 지운 글을 되돌려 놓았어요." : "Put back the text I erased in \(app)."
     }
 
     /// The line for a failed undo, from the agent's reason: Aris's own words, never the reason as it came.

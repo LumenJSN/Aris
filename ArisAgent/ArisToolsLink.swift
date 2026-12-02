@@ -76,15 +76,20 @@ enum ArisToolsLink {
 
     nonisolated(unsafe) private static var watch: DispatchSourceFileSystemObject?
 
-    /// Looks again whenever anything is made, renamed or removed in Aris's folder (only inside an app).
+    /// Looks again whenever anything is made, renamed or removed in Aris's folder (only inside an app). Canvas's key and
+    /// school live there too: the same change tells ArisCanvasSetup to read again.
     static func startWatching(app: String? = ArisAppBundle.path, link: String = ArisAppBundle.toldTools, queue: DispatchQueue = .global(qos: .utility)) {
         guard app != nil, watch == nil else { return }
         let folder = open((link as NSString).deletingLastPathComponent, O_EVTONLY | O_DIRECTORY | O_NOFOLLOW)
         guard folder >= 0 else { return }
         let source = DispatchSource.makeFileSystemObjectSource(fileDescriptor: folder, eventMask: [.write, .rename, .delete], queue: queue)
-        source.setEventHandler { ensure() }
+        source.setEventHandler {
+            ensure()
+            ArisCanvasSetup.folderChanged()
+        }
         source.setCancelHandler { close(folder) }
         source.resume()
         watch = source
+        ArisCanvasSetup.watching()
     }
 }

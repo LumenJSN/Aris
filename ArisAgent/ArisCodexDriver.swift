@@ -148,6 +148,39 @@ final class ArisCodexDriver: ArisBrainDriver {
     /// A background job's process: careful from its first read (every read judged, ArisReadGate).
     let task: Bool
 
+    /// Security review 2026-11-29, finding 2. Codex runs the commands it calls read-only (cat, sed -n, grep, find…)
+    /// without asking, so a read of ~/.ssh or a token never met Aris's secret rules. Its app-server (codex-cli 0.169.0)
+    /// offers Aris no way to see such a command before it runs: its prefix rules and PreToolUse hooks load only from
+    /// Codex's own folders (~/.codex, a trusted project's .codex) with their trust, and its read denials only from
+    /// managed requirements, none of which Aris may write. So the first moment Aris sees one is `item/started`: a
+    /// command there that reaches a secret (ArisRiskPolicy.readsSecret) and wasn't asked of Aris stops the turn at once
+    /// and ends Codex's process (`.abort`), before its output can go back to the model, and the thread is never
+    /// reopened. A secret read asked of Aris gets the usual card, but never while this process can search the web: the
+    /// hosted search can open any address the model writes, a key in it. After any secret read was asked or stopped,
+    /// no Codex process starts with web search until the helper starts again (`secretSeen`).
+    private var askedItems: Set<String> = []
+    /// Whether this process was started with the built-in web search on.
+    private var searchesWeb = false
+
+    private static let secretLock = NSLock()
+    nonisolated(unsafe) private static var secretSeenFlag = false
+    /// A secret was read, or a read of one asked or stopped, in some Codex process since the helper started.
+    static var secretSeen: Bool {
+        get { secretLock.withLock { secretSeenFlag } }
+        set { secretLock.withLock { secretSeenFlag = newValue } }
+    }
+
+    /// Said when Codex ran a command that reaches a secret without asking: stopped, its output kept from the model.
+    static let secretStop = "Codex가 묻지 않고 키나 비밀번호 파일을 읽으려 해서 바로 멈췄어요. 그 출력은 AI에게 가지 않았고, 이 대화는 새로 시작해요."
+    /// Said when Codex ran, without asking, a command Aris couldn't tell reads a secret or not (ArisRiskPolicy.SecretRead
+    /// .possible): stopped the same way, failing closed.
+    static func unsureStop(english: Bool) -> String {
+        english ? "Aris stopped Codex: it couldn't tell whether this command reads a secret. Its output didn't go to the AI, and this conversation starts over."
+                : "Aris가 Codex를 멈췄어요: 이 명령이 키나 비밀번호를 읽는지 알 수 없었어요. 그 출력은 AI에게 가지 않았고, 이 대화는 새로 시작해요."
+    }
+    /// Said when a process that started with web search on searches after a secret was read somewhere: stopped.
+    static let searchStop = "키나 비밀번호 파일을 읽은 뒤라 웹 검색을 멈췄어요. 다시 물어보면 웹 검색 없이 해요."
+
     /// A teammate's job: what it may use (ArisTeammateScope). Anything else is refused by the gate (never a card), a
     /// command Codex runs on its own outside them stops the turn, and the web search is off without `web`.
     var scopes: Set<ArisTeammateScope>?
@@ -206,9 +239,18 @@ final class ArisCodexDriver: ArisBrainDriver {
         let quiet = Self.mcpServers(inConfig: config).flatMap { ["-c", "mcp_servers.\($0).enabled=false"] } + Self.pluginSwitches(inConfig: config)
         // Of the ChatGPT apps that ride along with the login (Gmail, Drive, GitHub…) only Gmail and Contacts.
         let notion = self.notion ? Self.notionSwitches : []
+        decideWebSearch()
         // Aside isn't Codex's own tool: it is `aris-tools aside`, behind the one Aside gate every brain shares (ArisAsideTool).
         return (codex, ["app-server"] + Self.quietSwitches + quiet + notion + Self.appSwitches
-                + Self.skillSwitches(Self.installedSkills()) + Self.webSwitches(enabled: webSearch && scopes?.contains(.web) != false))
+                + Self.skillSwitches(Self.installedSkills()) + Self.webSwitches(enabled: searchesWeb))
+    }
+
+    /// Whether this process starts with the built-in web search: not for a job or a teammate without `web`, and not
+    /// once a secret was read or asked for in any Codex process (finding 2). Set as the process is launched.
+    @discardableResult
+    func decideWebSearch() -> Bool {
+        searchesWeb = webSearch && scopes?.contains(.web) != false && !Self.secretSeen
+        return searchesWeb
     }
 
     /// Its thread is open (thread/start was answered); until then a question only waits.
@@ -273,6 +315,17 @@ final class ArisCodexDriver: ArisBrainDriver {
         case "item/started":
             if type == "commandExecution", let command = item["command"] as? String {
                 let inner = ArisCommandPolicy.unwrap(command)
+                // A command Codex runs on its own that reaches a secret, or may: stopped now, the process ended before its
+                // output can go back to the model (finding 2). One Aris was asked about went through Aris's own gate.
+                // Defence in depth after the fact: the real gate is the approval policy ("untrusted"), under which
+                // Codex asks Aris about everything but the commands it counts as read-only.
+                let folder = item["cwd"] as? String
+                let read = max(ArisRiskPolicy.secretRead(command, tools: tools, home: home, cwd: folder),
+                               ArisRiskPolicy.secretRead(inner, tools: tools, home: home, cwd: folder))
+                if !askedItems.contains(item["id"] as? String ?? ""), read != .none {
+                    Self.secretSeen = true
+                    return [.abort(read == .secret ? Self.secretStop : Self.unsureStop(english: ArisGateWords.isEnglish(request)))]
+                }
                 // A teammate's command outside what it may use (Codex runs its read-only ones without asking): stopped.
                 if let scopes, !ArisTeammateScope.permits(.shell(inner), scopes: scopes, tools: tools) {
                     // The switch is in Settings › Team: the turn's failure gets that button (ArisFixTurns).
@@ -289,7 +342,11 @@ final class ArisCodexDriver: ArisBrainDriver {
             if type == "fileChange", let id = item["id"] as? String {
                 editedFiles[id] = item["changes"] as? [[String: Any]] ?? []
             }
-            if type == "webSearch" { untrustedAt = Date() }
+            if type == "webSearch" {
+                untrustedAt = Date()
+                // Never a search in a process that has read a secret (it shouldn't have web search at all then).
+                if Self.secretSeen, searchesWeb { return [.abort(Self.searchStop)] }
+            }
             if type == "mcpToolCall", let id = item["id"] as? String, let server = item["server"] as? String, let tool = item["tool"] as? String {
                 runningCalls[id] = (server, tool, item["arguments"] as? [String: Any] ?? [:])
             }
@@ -724,6 +781,16 @@ final class ArisCodexDriver: ArisBrainDriver {
         switch method {
         case "item/commandExecution/requestApproval":
             let command = (params["command"] as? String).map(ArisCommandPolicy.unwrap) ?? ""
+            if let item = params["itemId"] as? String { askedItems.insert(item) }
+            // A secret read is asked on a card as always, but never in a process that can search the web (finding 2). Only
+            // a certain one: the card shows the whole command, and a possible one (any word with a space) would decline
+            // half of what Codex asks.
+            let folder = params["cwd"] as? String
+            if ArisRiskPolicy.secretRead(params["command"] as? String ?? "", tools: tools, home: home, cwd: folder) == .secret
+                || ArisRiskPolicy.secretRead(command, tools: tools, home: home, cwd: folder) == .secret {
+                Self.secretSeen = true
+                if searchesWeb { return [.send(Self.answer(id, allow: false, toolQuestion: false))] }
+            }
             cwd = params["cwd"] as? String ?? ""
             action = .shell(command)
             (title, detail) = Self.describe(command: command, tools: tools, request: request)
@@ -1064,7 +1131,7 @@ final class ArisCodexDriver: ArisBrainDriver {
 
     /// aris-tools subcommands as a card says them.
     static let subcommandWords = ["add": "추가", "remove": "빼기", "delete": "지우기", "done": "끝내기", "edit": "고치기", "list": "보기", "show": "보기",
-                                  "set": "설정", "new": "새로 만들기", "find": "찾기", "search": "찾기", "recent": "최근 보기", "cancel": "취소", "stop": "멈추기"]
+                                  "set": "설정", "new": "새로 만들기", "find": "찾기", "search": "찾기", "recent": "최근 보기", "cancel": "취소", "stop": "멈추기", "check": "확인"]
 
     /// The tools whose first word really is a subcommand, and which ones each has (security review M3). For every other
     /// tool that word is part of what is typed, pressed, remembered, sent or run (`type delete everything…`, `keys
@@ -1072,7 +1139,7 @@ final class ArisCodexDriver: ArisBrainDriver {
     static let subcommands: [String: Set<String>] = [
         "clipboard": ["set"], "timer": ["stop"], "schedule": ["add", "remove", "list"], "todo": ["add", "remove", "delete", "done", "edit", "list"],
         "folder": ["new"], "mcp": ["list"], "skill": ["list"], "mail": ["recent", "search"], "notes": ["recent", "search"], "messages": ["recent"],
-        "files": ["find"], "obsidian": ["search"], "maps": ["search"], "web": ["search"],
+        "files": ["find"], "obsidian": ["search", "list", "check"], "maps": ["search"], "web": ["search"],
     ]
 
     /// What a maps lookup (`maps … --json`) is called, should it ever be named: it only looks the way up.

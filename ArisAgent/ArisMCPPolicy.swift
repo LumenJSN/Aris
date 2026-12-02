@@ -441,11 +441,16 @@ enum ArisMCPPolicy {
             changed[key] = value
         }
         if ArisMCPSchema.problem(changed, schema: tool.inputSchema) != nil { return .refuse("고친 값이 이 도구에 맞지 않아서 하지 않았어요.") }
-        if edits.contains(where: { byKey[$0.key]?.role == .recipient && $0.value != byKey[$0.key]?.value }) {
-            return .reask("받는 곳이 바뀌어서 한 번 더 확인할게요.")
+        // A recipient the owner picked on the card's recipient check (POST /confirm noted it, used once) is no new recipient,
+        // and its address (a mail address reads as a link) is no link added.
+        var picked: Set<String> = []
+        for (key, value) in edits {
+            guard let field = byKey[key], field.role == .recipient, value != field.value else { continue }
+            guard ArisRecipientPicks.shared.take(key: key, from: field.value, to: value) else { return .reask("받는 곳이 바뀌어서 한 번 더 확인할게요.") }
+            picked.insert(key)
         }
         let before = Set(fields.flatMap { links(in: $0.value) })
-        let after = Set(edits.values.flatMap { links(in: $0) })
+        let after = Set(edits.filter { !picked.contains($0.key) }.values.flatMap { links(in: $0) })
         if !after.isSubset(of: before) { return .reask("링크가 들어가서 한 번 더 확인할게요.") }
         return .run(edits)
     }
@@ -498,4 +503,8 @@ struct ArisMCPCardField: Equatable {
     let key: String
     let role: Role
     let value: String
+    /// The row's label when it isn't the key (the open Claude's message card: 받는 사람, 내용).
+    var label: String? = nil
+    /// Shown, never changed (that card's text).
+    var fixed = false
 }

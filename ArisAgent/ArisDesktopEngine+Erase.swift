@@ -73,8 +73,9 @@ extension ArisDesktopEngine {
     /// A set-value into a text field replaces everything it holds (sixteenth VM run, R1k/R1e2: "전부 지우고 '…'라고 써 줘"
     /// went as `desktop set-value` on a plain "Set a value" card, with no warning and nothing to undo): with text there,
     /// read fresh, it is the replace card with that text, held to it, and kept for Aris's undo, as a type over everything
-    /// is. His words not asking for all of it to go, a value that drops most of a document's text is refused before any
-    /// card (R2k: "이거 '체리'로 바꿔 줘" set the whole document to "체리"). An empty field is a plain set-value; a control
+    /// is. His words not naming all of it (ArisDesktopBatch.namesAllText: "전부 지우고", "make its whole text …"), a value
+    /// that drops most of a document's text is refused before any card (R2k: "이거 '체리'로 바꿔 줘" set the whole document
+    /// to "체리"; eighteenth VM run, R1s: "whole text" alone was refused). An empty field is a plain set-value; a control
     /// that isn't text (a slider, a checkbox, a pop-up), a search field and Finder's rename field are as before.
     func setValueErase(_ request: ArisDesktopRequest, target: ArisDesktopTarget, element: ArisDesktopElement?, turn: ArisDesktopTurn) -> EraseRead {
         guard let element, Self.setsText(element), target.bundle != ArisShownPlace.finder else { return .erases(nil) }
@@ -82,7 +83,7 @@ extension ArisDesktopEngine {
         let field = look.flatMap { ArisDesktopVerify.find(element, in: $0) } ?? (look == nil ? nil : element)
         let seen = ArisDesktopErase.whole(of: field)
         if seen == .nothing { return .erases(nil) }
-        if case .text(let held) = seen, !ArisDesktopBatch.asksToReplaceAll(turn.request), ArisDesktopErase.guardsPart(field ?? element, holding: held),
+        if case .text(let held) = seen, !ArisDesktopBatch.namesAllText(turn.request), ArisDesktopErase.guardsPart(field ?? element, holding: held),
            ArisDesktopErase.dropsMost(was: held, now: request.text ?? "") {
             return .refused(ArisDesktopErase.partialSetValueLine)
         }

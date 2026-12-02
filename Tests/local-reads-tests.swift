@@ -231,7 +231,7 @@ private func localNotesTests(_ root: String) {
 private func localObsidianTests(_ root: String) {
     let home = root + "/obshome"
     let fm = FileManager.default
-    for folder in ["Notes/Vault/.obsidian", "Notes/Vault/Daily", ".hidden/Vault2", "Library/Mobile Documents/iCloud~md~obsidian/Documents/V3"] {
+    for folder in ["Notes/Vault/.obsidian", "Notes/Vault/Daily", ".hidden/Vault2", "Library/Mobile Documents/iCloud~md~obsidian/Documents/V3", "Library/Mobile Documents/iCloud~md~obsidian/Documents/V3/.obsidian"] {
         try? fm.createDirectory(atPath: home + "/" + folder, withIntermediateDirectories: true)
     }
     try? "# 회의\n다음 주 발표 준비".write(toFile: home + "/Notes/Vault/Daily/2026-11-05.md", atomically: true, encoding: .utf8)
@@ -323,7 +323,7 @@ private func localPolicyTests() {
     let ungated = ["ARIS_UNGATED": "1"]
     check(ArisSealedTools.ungatedRefusal(environment: ungated, arguments: ["messages", "recent"]) == ArisSealedTools.ungatedLine
           && ArisSealedTools.ungatedRefusal(environment: ungated, arguments: ["mail", "search", "x"]) != nil
-          && ArisSealedTools.ungatedRefusal(environment: ungated, arguments: ["files", "find", "x"]) == nil
+          && ArisSealedTools.ungatedRefusal(environment: ungated, arguments: ["files", "find", "x"]) != nil
           && ArisSealedTools.ungatedRefusal(environment: [:], arguments: ["messages", "recent"]) == nil
           && ArisSealedTools.ungatedLine.contains("aris-run"),
           "local ungated: aris-tools itself refuses agy the private reads and points it to the relay")
@@ -435,7 +435,7 @@ private func localTurnGateTests(_ root: String) {
         return ArisTurnGate.run(input: data, tools: tools, environment: env ?? environment, resolve: { _ in ["93.184.216.34"] }).code
     }
     let mark = folder + "/" + ArisTurnGate.markName
-    check(hook("WebSearch") == 0 && !FileManager.default.fileExists(atPath: mark), "turn gate: before any read, the web goes on (and doesn't mark the turn: R1)")
+    check(hook("WebSearch") == 0 && FileManager.default.fileExists(atPath: mark), "turn gate: before any read, the web goes on at once, and marks the turn (sec133 p2 13)")
     ArisTurnGate.clear(URL(fileURLWithPath: folder))
     check(hook("WebFetch") == 0 && hook("Bash", "\(tools) timer 5") == 0, "turn gate: before any read, the web and other tools go on")
     ArisTurnGate.clear(URL(fileURLWithPath: folder))

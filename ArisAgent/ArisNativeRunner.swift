@@ -505,7 +505,26 @@ struct ArisNativeReply: Error {
         ArisNativeReply(success: true, data: extra.merging(["engine": "aris"]) { $1 }, window: window, pid: pid, dispatched: true, state: "dispatched_unverified")
     }
 
+    /// A reply that held a number JSON can't carry (infinite or NaN), sent in its place.
+    static let notJSONCode = "REPLY_NOT_JSON"
+    static let notJSONLine = "the engine's answer held a number JSON can't carry (infinite or NaN), so it wasn't sent; look again"
+
     func json() -> Data {
+        let object = jsonObject()
+        // JSONSerialization raises an Objective-C exception for an infinite or NaN number, which `try?` doesn't catch:
+        // the helper aborted on a look at System Settings › Appearance (VM run 2026-11-27). The readers keep such
+        // numbers out (ArisAX.finite, ArisAX.valueText); a reply that still holds one is checked first and refused.
+        guard JSONSerialization.isValidJSONObject(object) else {
+            try? FileHandle.standardError.write(contentsOf: Data("aris-agent: a desktop reply held an infinite or NaN number; sent \(Self.notJSONCode)\n".utf8))
+            // What went out still says so (never retried as if nothing happened); only words and whole numbers here.
+            let refusal = ArisNativeReply(success: false, code: Self.notJSONCode, message: Self.notJSONLine, window: window, pid: pid, dispatched: dispatched,
+                                          retrySafe: false, state: dispatched ? "dispatched_unverified" : "refused")
+            return (try? JSONSerialization.data(withJSONObject: refusal.jsonObject())) ?? Data(#"{"success":false}"#.utf8)
+        }
+        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data(#"{"success":false}"#.utf8)
+    }
+
+    private func jsonObject() -> [String: Any] {
         var object: [String: Any] = ["success": success, "data": data]
         if let code { object["error"] = ["code": code, "message": message ?? "", "mutation_dispatched": dispatched, "retry_safe": retrySafe] }
         var outcome: [String: Any] = ["mutation_dispatched": dispatched, "retry_safe": retrySafe]
@@ -516,6 +535,6 @@ struct ArisNativeReply: Error {
         if let window { receipt["window_id"] = window }
         if let pid { receipt["pid"] = pid }
         if !receipt.isEmpty { object["target_receipt"] = receipt }
-        return (try? JSONSerialization.data(withJSONObject: object)) ?? Data(#"{"success":false}"#.utf8)
+        return object
     }
 }

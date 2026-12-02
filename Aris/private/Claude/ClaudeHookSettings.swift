@@ -7,8 +7,11 @@
 //  (aris-claude-hook.sh) that reads the hook token from ~/.config/aris/claude-hook-token (0600, made by aris-agent) and
 //  hands it to curl on a pipe: settings.json holds no secret (the script's http hooks carry the token in plain text,
 //  and settings.json is often world-readable or kept in a dotfiles repo). Adding is idempotent, keeps everyone else's
-//  hooks, leaves an earlier install's http hooks as they are (aris-agent's own checks know them), takes Aris's hooks
-//  off the events it no longer uses, and only puts its status line where there is none or the user said so.
+//  hooks, turns an earlier install's http hooks into today's command hooks (Claude Code posted the token itself to
+//  127.0.0.1:23350, where anyone may listen while Aris isn't running: security review 2026-11-29, finding 4; the
+//  script speaks only to the hook socket in ~/.config/aris), takes Aris's hooks off the events it no longer uses, and
+//  only puts its status line where there is none or the user said so. With the folder already granted, the app does
+//  that turning at each launch too (migratingHTTPHooks), changing nothing else.
 //  Removing takes off Aris's hooks of either kind and its status line, nothing else. Foundation only (tested).
 //
 
@@ -113,19 +116,43 @@ enum ClaudeHookSettings {
         ["matcher": "", "hooks": [["type": "command", "command": hookCommand(script: script, event: event), "timeout": timeout(event)]]]
     }
 
-    /// This app's command hooks brought to today's script place and timeout; an http hook from the script is left alone.
+    /// Aris's hooks of either kind brought to today's command hook (its script place and timeout): an http hook from
+    /// the install script becomes one too, so the token never goes to the port again.
     private static func refreshed(_ groups: [[String: Any]], script: String, event: String) -> [[String: Any]] {
         groups.map { group in
             var group = group
             group["hooks"] = (group["hooks"] as? [[String: Any]] ?? []).map { hook in
-                guard hook["command"] != nil, isOurs(hook) else { return hook }
-                var hook = hook
-                hook["command"] = hookCommand(script: script, event: event)
-                hook["timeout"] = timeout(event)
-                return hook
+                guard isOurs(hook) else { return hook }
+                return ["type": "command", "command": hookCommand(script: script, event: event), "timeout": timeout(event)] as [String: Any]
             }
             return group
         }
+    }
+
+    /// Whether the settings hold one of Aris's http hooks (the token in plain text, posted to the port).
+    static func hasHTTPHooks(_ settings: [String: Any]) -> Bool {
+        (settings["hooks"] as? [String: Any] ?? [:]).values.contains { value in
+            (value as? [[String: Any]] ?? []).contains { ($0["hooks"] as? [[String: Any]] ?? []).contains { $0["url"] as? String == url } }
+        }
+    }
+
+    /// The settings with each of Aris's http hooks turned into today's command hook, and nothing else changed.
+    static func migratingHTTPHooks(_ settings: [String: Any], script: String) -> [String: Any] {
+        guard var hooks = settings["hooks"] as? [String: Any] else { return settings }
+        for (event, value) in hooks {
+            guard let groups = value as? [[String: Any]] else { continue }
+            hooks[event] = groups.map { group in
+                var group = group
+                group["hooks"] = (group["hooks"] as? [[String: Any]] ?? []).map { hook in
+                    guard hook["url"] as? String == url else { return hook }
+                    return ["type": "command", "command": hookCommand(script: script, event: event), "timeout": timeout(event)] as [String: Any]
+                }
+                return group
+            }
+        }
+        var out = settings
+        out["hooks"] = hooks
+        return out
     }
 
     private static func withoutOurs(_ groups: [[String: Any]]) -> [[String: Any]] {

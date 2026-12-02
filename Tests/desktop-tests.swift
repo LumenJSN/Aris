@@ -1911,8 +1911,9 @@ private func runDesktopForwardTests() {
     keys.apps.apps["aris testbench"] = deskBench
     // Brought forward, the focused window can't be read (a sheet): refused, never pressed into the window behind it.
     keys.queueData([("see", pb("see-before-export")), ("press", refused), ("window-focus", pb("window-focus")), ("see", pb("see-gone-window"))])
-    let sheet = keys.run(["press", "return", "--app", "Aris Testbench"], turn: kt)
-    check(sheet.output.contains(ArisDesktopSession.unreadableForwardLine) && !keys.calls.contains("press return --window-id 9189 --foreground --json"),
+    // (Escape: Return is no longer covered by the app's earlier yes, sec133 p2 10.)
+    let sheet = keys.run(["press", "escape", "--app", "Aris Testbench"], turn: kt)
+    check(sheet.output.contains(ArisDesktopSession.unreadableForwardLine) && !keys.calls.contains("press escape --window-id 9189 --foreground --json"),
           "desktop forward: an unreadable sheet in front is refused, not pressed into")
     // Brought forward, a password field has the focus: refused.
     let secureFocus = pbData("see-before-export") { $0["focused_element"] = ["frame": [[238, 389], [204, 24]], "processIdentifier": 4242, "role": "AXSecureTextField", "windowID": 9189] }
@@ -2451,10 +2452,12 @@ private func runBatchReviewTests() {
     turn.ledger.remember(deskBench.memoryKey ?? "", tainted: false)
     let box = rig.ref("Subscribe to newsletter", in: seen) ?? "@none:e1"
     rig.queueData([("see", pb("see-form")), ("click", pb("click-toggle")), ("see", formAfter)])
+    // The app's earlier yes doesn't cover a delete (sec133 p2 10): the batch asks on a card that names it; a no does nothing.
+    turn.answer = .no
     let risky = batch(rig, turn, "click \(box)\nclick \"Delete All Drafts\"")
-    check(risky.status == 1 && risky.output.contains(ArisDesktopBatch.uncoveredLine("Delete All Drafts")) && turn.cards.isEmpty
+    check(risky.status == 1 && turn.cards.count == 1 && turn.cards[0].detail.contains("Delete All Drafts")
           && !rig.calls.contains { $0.hasPrefix("click --on elem_41") },
-          "desktop batch (M2): a delete reached by label without a card naming it stops the batch")
+          "desktop batch (M2): a delete in a batch the app's earlier yes would have covered is named on the batch's card first; no card, no delete")
     (rig, turn, seen) = batchRig(pb("see-form"))
     rig.queueData([("see", pb("see-form")), ("click", pb("click-toggle")), ("see", formAfter), ("see", formAfter), ("click", pb("click-alert-delete")), ("see", pb("see-alert"))])
     let named = batch(rig, turn, "click \(rig.ref("Subscribe to newsletter", in: seen) ?? "")\nclick \"Delete All Drafts\"")
@@ -2772,4 +2775,30 @@ private func runLiveRegressionRigs() {
     check(afterNo && afterLook && !ledger.latestNoIsUsers, "decline copy: the user's no stays his only until another action fails after it")
     ledger.noteRefusal(ArisDesktopEngine.noLine, usersNo: true)
     check(ledger.latestNoIsUsers, "decline copy: a desktop card the user said no to is his no")
+}
+
+// MARK: - sec133 part 2, finding 26: click-at's picked control is named on its own card before it is pressed
+
+/// Called from sec133b-red-tests.swift (this file's rig is private to it).
+func sec133bDesktopClickAtMark() {
+    let launch = (text: "Launch", box: CGRect(x: 0.7115, y: 0.6111, width: 0.0558, height: 0.0222))
+    let before = [(text: "Last pressed: —", box: CGRect(x: 0.275, y: 0.092, width: 0.094, height: 0.019)), launch]
+    // The vision brain picks a mark (an accessibility control), outside any sending app.
+    let rig = DesktopRig(), turn = FakeDesktopTurn(brain: .codex)
+    rig.vision.pick = .mark("elem_28")
+    rig.reader.reads = [before, before]
+    rig.queue([("see", "see-canvas-ocr"), ("click", "click-row"), ("see", "see-canvas-ocr")])
+    _ = rig.run(["click-at", "--app", "Aris Testbench", "--target", "the green Launch button"], turn: turn)
+    check(turn.cards.count == 2 && turn.cards[1].title == "Aris Testbench: \(ArisDesktopSession.spotCard)" && turn.cards[1].detail.contains("Hide Sidebar"),
+          "sec133 p2 26: a mark the vision brain picked is named on its own card before it is pressed (\(turn.cards.map(\.title)))")
+    // The user says no to the named control: nothing is pressed.
+    let refused = DesktopRig(), no = FakeDesktopTurn(brain: .codex)
+    refused.vision.pick = .mark("elem_28")
+    refused.reader.reads = [before, before]
+    refused.queue([("see", "see-canvas-ocr"), ("click", "click-row"), ("see", "see-canvas-ocr")])
+    var asked = 0
+    no.onAsk = { asked += 1; if asked == 2 { no.answer = .no } }
+    let out = refused.run(["click-at", "--app", "Aris Testbench", "--target", "the green Launch button"], turn: no)
+    check(no.cards.count == 2 && !refused.calls.contains { $0.hasPrefix("click") } && out.status != 0,
+          "sec133 p2 26: a no on that card presses nothing")
 }

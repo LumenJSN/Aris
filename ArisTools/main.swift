@@ -32,7 +32,7 @@
 //    aris-tools activity [--today] [--json]          (what Aris did) | undo [--id <uuid>]  (put the latest back)
 //    aris-tools schedule add --title T --prompt P (--at … | --daily HH:mm | --weekly fri HH:mm | --every 30m) | list | remove <id>
 //    aris-tools messages recent [--with <name>] | mail recent|search <q> | notes recent|search <q>   (read only; outside text)
-//    aris-tools files find <q> [--kind pdf|image|doc] [--in <folder>] | obsidian search <q> | maps directions <from> <to> | maps search <q>
+//    aris-tools files find <q> [--kind pdf|image|doc] [--in <folder>] | obsidian search <q> | obsidian list | obsidian check | maps directions <from> <to> | maps search <q>
 //    aris-tools files read <path> | files read --shelf [<name words>] | files read --finder   (a document's text; outside text)
 //    aris-tools maps directions <from> <to> --json | maps search <q> --json   (a lookup: place, address, ETAs; opens nothing)
 //    aris-tools stock <symbol|name> [--json]          the price, change, high and low, quote time (Yahoo's chart; no key)

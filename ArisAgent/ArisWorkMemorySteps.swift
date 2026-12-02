@@ -93,7 +93,7 @@ enum ArisWorkSteps {
         "todo": ["add", "done", "edit", "remove"], "folder": ["new"], "event": ["find", "delete", "change"], "mcp": ["list", "call", "wait"],
         "skill": ["list", "read", "run", "wait"], "maps": ["search", "directions"], "web": ["fetch", "search"], "clipboard": ["set"],
         "window": ["left", "right", "full", "center", "maximize"], "mail": ["recent", "search", "read", "thread", "reply"],
-        "messages": ["recent"], "notes": ["recent", "search"], "obsidian": ["search"], "files": ["find", "read"], "activity": ["log"],
+        "messages": ["recent"], "notes": ["recent", "search"], "obsidian": ["search", "list", "check"], "files": ["find", "read"], "activity": ["log"],
         "volume": ["up", "down", "mute", "unmute"], "routine": ["list", "show", "run", "add", "remove"],
     ]
     /// Commands whose plain words are files and folders.

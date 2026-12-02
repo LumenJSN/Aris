@@ -146,8 +146,9 @@ extension ArisRiskPolicy {
 
     /// Keys, tokens and passwords: reading them is asked first, since what's read can be sent on.
     /// In Aris's own folder only the key and token files are (elevenlabs-key, claude-hook-token); looking at
-    /// aris-tools itself was being asked about.
-    static func isSecret(_ path: String, work: String) -> Bool {
+    /// aris-tools itself was being asked about. `byName: false` leaves out the file's name (a bare word of a command,
+    /// "password", is no file until the command reads it as one: ArisRiskPolicy+Secrets).
+    static func isSecret(_ path: String, work: String, byName: Bool = true) -> Bool {
         guard !isInside(path, work) else { return false }
         let lowered = path.lowercased()
         let places = ["/.ssh", "/.gnupg", "/keychains", "/.codex", "/.claude", "/.aws", "/.netrc", "/.config/gh", "/.docker", "/.kube",
@@ -160,7 +161,7 @@ extension ArisRiskPolicy {
         let arisKey = inArisFolder && (file.hasSuffix("-key") || file.hasSuffix(".key"))
         // A teammate's brief and launch script (ArisTeammateLauncher.launchFolder): reading them asks (review 7, M1).
         let launchFile = inArisFolder && (lowered.hasSuffix("/aris/launch") || lowered.contains("/aris/launch/"))
-        return places.contains(where: lowered.contains) || namesSecret(file) || arisKey || launchFile
+        return places.contains(where: lowered.contains) || (byName && namesSecret(file)) || arisKey || launchFile
             || ArisLocalReadPolicy.storeFragments.contains(where: lowered.contains)
     }
 }

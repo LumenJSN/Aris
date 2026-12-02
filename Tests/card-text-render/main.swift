@@ -33,6 +33,14 @@ struct ArisPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label }
 }
 
+struct ArisKeycap: View {
+    let label: String
+    var body: some View {
+        Text(label).font(.system(size: 10, weight: .semibold)).foregroundStyle(.white.opacity(0.7)).padding(.horizontal, 6).padding(.vertical, 2)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.white.opacity(0.12)))
+    }
+}
+
 struct ArisDarkGlassButton: View {
     var body: some View { RoundedRectangle(cornerRadius: 12, style: .continuous).fill(.white.opacity(0.15)) }
 }
@@ -247,11 +255,107 @@ var failures = 0
     let todoCard = ArisConfirmation(id: "todo-colon", title: "할 일에 넣기", detail: todoTitle + "\n목록: 집")
     let goneTodo = missing(todoCard)
     expect(goneTodo.isEmpty, "a to-do card with a colon in its title draws all of its text\(goneTodo.isEmpty ? "" : ": not drawn \(goneTodo)")")
+    recipientCards()
     if failures > 0 {
         print("CARD TEXT: \(failures) card(s) leave built text undrawn")
         exit(1)
     }
     print("CARD TEXT OK")
+}
+
+/// The words Vision reads off a drawn card, each with where it is (in points, origin at the top left).
+@MainActor func drawnBoxes(_ question: ArisConfirmation, before: () -> Void = {}) -> (words: [(String, CGRect)], rep: NSBitmapImageRep?) {
+    guard let rep = bitmap(question, before: before), let image = rep.cgImage else { return ([], nil) }
+    let request = VNRecognizeTextRequest()
+    request.recognitionLevel = .accurate
+    request.recognitionLanguages = ["ko-KR", "en-US"]
+    request.usesLanguageCorrection = false
+    try? VNImageRequestHandler(cgImage: image, options: [:]).perform([request])
+    let size = rep.size
+    let words = (request.results ?? []).compactMap { result -> (String, CGRect)? in
+        guard let text = result.topCandidates(1).first?.string else { return nil }
+        let box = result.boundingBox
+        return (text, CGRect(x: box.minX * size.width, y: (1 - box.maxY) * size.height, width: box.width * size.width, height: box.height * size.height))
+    }
+    return (words, rep)
+}
+
+/// How wide the lighter ground under point row `y` is: from the first to the last pixel brighter than the card's own
+/// #18191C by a little (a candidate row's white 5%), in points.
+func groundWidth(_ rep: NSBitmapImageRep, y: CGFloat, from left: CGFloat, to right: CGFloat) -> CGFloat {
+    let scale = CGFloat(rep.pixelsWide) / rep.size.width
+    let row = Int(y * scale)
+    var first: Int?, last: Int?
+    for x in Int(left * scale)..<min(Int(right * scale), rep.pixelsWide) {
+        guard let color = rep.colorAt(x: x, y: row) else { continue }
+        let level = max(color.redComponent, color.greenComponent, color.blueComponent)
+        if level > (0x1C + 6) / 255.0, level < 0.2 { if first == nil { first = x }; last = x }
+    }
+    guard let first, let last else { return 0 }
+    return CGFloat(last - first) / scale
+}
+
+/// jv-recipient: the send card's recipient check, drawn through the real card. Several candidates are one row each,
+/// stacked, each at the card's full width (the owner: not tiles side by side); one clear match, the picked state, someone
+/// not in Contacts and the English card draw their words.
+@MainActor func recipientCards() {
+    let people = [ArisRecipientPerson(name: "김민지", aliases: ["민지"], handles: [.init(value: "010-9876-2741", label: .mobile)]),
+                  ArisRecipientPerson(name: "이민지", aliases: ["민지"], handles: [.init(value: "minji.lee@icloud.com", label: .work)], organization: "Lumen"),
+                  ArisRecipientPerson(name: "박민지", handles: [.init(value: "010-5555-0918", label: .mobile)])]
+    func card(_ id: String, to: String, english: Bool = false) -> ArisConfirmation {
+        let fields = [ArisCardField(key: "to", label: "받는 사람", role: .recipient, value: to), ArisCardField(key: "text", label: "내용", role: .text, value: "오늘 저녁 7시에 볼래?")]
+        return ArisConfirmation(id: id, title: english ? "Send message" : "메시지 보내기", detail: ArisCardEdit.shown(fields, ArisCardEdit.values(fields)), fields: fields)
+    }
+    func ready(_ id: String) {
+        ArisCardReadLive.shared.shown(id)
+        ArisCardReadLive.shared.scrolled(card: id, offset: 0, visible: 400, content: 400)
+        ArisCardStill.shared.shown(id)
+    }
+    let target = ArisRecipientTarget(key: "to", query: "민지", channel: .message)
+    let many = ArisRecipientResolver.resolve(target, people: people, readable: true)
+    let manyCard = card("recipient-many", to: "민지")
+    let manyDrawn = drawnBoxes(manyCard) { ArisRecipientDesk.shared.show(many, card: manyCard.id); ready(manyCard.id) }
+    let names = ["김민지", "이민지", "박민지"].map { name in manyDrawn.words.first { $0.0.contains(name) }?.1 }
+    let found = names.compactMap { $0 }
+    expect(found.count == 3, "recipient: the three candidates are drawn (\(manyDrawn.words.map(\.0)))")
+    if found.count == 3 {
+        let ys = found.map(\.midY), xs = found.map(\.minX)
+        expect(ys[0] + 20 < ys[1] && ys[1] + 20 < ys[2] && (xs.max()! - xs.min()!) < 8,
+               "recipient: one candidate per row, stacked top to bottom in one column (y \(ys), x \(xs))")
+        if let rep = manyDrawn.rep {
+            let widths = found.map { groundWidth(rep, y: $0.midY, from: 0, to: rep.size.width) }
+            // The card is 432 wide, 4 in from each side, its rows 14 in: a full-width row is about 396.
+            expect(widths.allSatisfy { $0 > 380 }, "recipient: each candidate row is the card's full width (\(widths))")
+        }
+    }
+    let blob = words(manyDrawn.words.map(\.0).joined(separator: " ")).joined(separator: " ")
+    expect(drawn(ArisRecipientWords.ask(many, english: false), in: blob) && drawn("minji.lee@icloud.com", in: blob) && drawn("회사 Lumen", in: blob),
+           "recipient: the card asks to pick from the three and shows each one's handle and context")
+    let pickedCard = card("recipient-picked", to: "민지")
+    let picked = drawnBoxes(pickedCard) { ArisRecipientDesk.shared.show(many.picking(1)!, card: pickedCard.id); ready(pickedCard.id) }
+    let pickedBlob = words(picked.words.map(\.0).joined(separator: " ")).joined(separator: " ")
+    expect(drawn(ArisRecipientWords.sure(many.picking(1)!, english: false), in: pickedBlob) && drawn("다른 민지 2명", in: pickedBlob)
+           && !pickedBlob.contains("김민지"), "recipient: once picked, the card shows the one picked and “다른 민지 2명” (\(picked.words.map(\.0)))")
+    let one = ArisRecipientResolver.resolve(ArisRecipientTarget(key: "to", query: "이민지", channel: .message), people: people, readable: true)
+    let oneCard = card("recipient-one", to: "이민지")
+    let oneDrawn = drawnBoxes(oneCard) { ArisRecipientDesk.shared.show(one, card: oneCard.id); ready(oneCard.id) }
+    let oneBlob = words(oneDrawn.words.map(\.0).joined(separator: " ")).joined(separator: " ")
+    expect(drawn("연락처에서 찾은 한 명", in: oneBlob) && drawn("이민지", in: oneBlob), "recipient: one clear match says it was found in Contacts")
+    // The send button: at rest while the pick is asked, ready once one clear match (both read and past the hold).
+    let manyRest = bitmap(card("recipient-rest", to: "민지")) { ArisRecipientDesk.shared.show(many, card: "recipient-rest"); ready("recipient-rest") }.map(allowBrightness) ?? 0
+    let oneReady = bitmap(card("recipient-ready", to: "이민지")) { ArisRecipientDesk.shared.show(one, card: "recipient-ready"); ready("recipient-ready") }.map(allowBrightness) ?? 0
+    expect(oneReady > manyRest * 1.15, "recipient: 보내기 rests until the pick (rest \(manyRest), ready \(oneReady))")
+    let outside = ArisRecipientResolver.resolve(ArisRecipientTarget(key: "to", query: "jw@example.com", channel: .message), people: [], readable: true)
+    let outsideCard = card("recipient-outside", to: "jw@example.com")
+    let outsideDrawn = drawnBoxes(outsideCard) { ArisRecipientDesk.shared.show(outside, card: outsideCard.id); ready(outsideCard.id) }
+    let outsideBlob = words(outsideDrawn.words.map(\.0).joined(separator: " ")).joined(separator: " ")
+    expect(drawn("연락처에 없어요", in: outsideBlob) && drawn("맞아요", in: outsideBlob) && drawn("jw@example.com", in: outsideBlob),
+           "recipient: someone not in Contacts is one amber row with “맞아요” (\(outsideDrawn.words.map(\.0)))")
+    let englishCard = card("recipient-english", to: "민지", english: true)
+    let englishDrawn = drawnBoxes(englishCard) { ArisRecipientDesk.shared.show(many, card: englishCard.id); ready(englishCard.id) }
+    let englishBlob = words(englishDrawn.words.map(\.0).joined(separator: " ")).joined(separator: " ")
+    expect(drawn("Who should get it?", in: englishBlob) && drawn("Messages", in: englishBlob),
+           "recipient: the English card asks in English (\(englishDrawn.words.map(\.0)))")
 }
 
 @main

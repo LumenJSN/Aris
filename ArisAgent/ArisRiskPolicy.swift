@@ -68,6 +68,7 @@ enum ArisRiskPolicy {
         if barePathProblem(command, tools: tools) != nil { return barePathReason }
         if arisCalls(in: command, tools: tools)?.contains(where: ArisPaymentHandOff.refuses) == true { return ArisPaymentBoundary.refusedLine }
         if let why = arisCalls(in: command, tools: tools)?.compactMap({ broadTargetRefusal($0, request: ArisMemoryText.ownWords(request), home: home) }).first { return why }
+        if arisCalls(in: command, tools: tools)?.contains(where: { folderOpensBundle($0, home: home) }) == true { return ArisSealedTools.bundleFolderRefusal }
         if let pieces = ArisCommandPolicy.segments(command), pieces.count > 1,
            let never = pieces.first(where: { shell($0, tools: tools, home: home, critical: critical, request: request) == .never }) {
             return "one of the chained commands: " + shellNeverReason(never, tools: tools, home: home, critical: critical, request: request)
@@ -696,6 +697,9 @@ enum ArisRiskPolicy {
         if tool == "todo" && arguments.dropFirst().first == "remove" { return .confirm }
         // Removing or moving a calendar event: always the user's card, naming the exact event (QA BUG-53).
         if tool == "event", ArisEventCard.isEdit(Array(arguments.dropFirst())) { return .confirm }
+        // `folder <path>` never opens an app or another bundle, or a folder inside one, however it is spelled or reached:
+        // opening one runs it (security review 2026-12-01, finding 5). aris-tools checks again before Finder shows anything.
+        if folderOpensBundle(arguments, home: home) { return .never }
         if undoableTools.contains(tool) { return .auto }
         // `event find` only looks, on a critical turn too ("…일정 지워 줘" is one): the delete's own card is the one card
         // (QA BUG-53 retest: a card came up just to find the event).
@@ -732,11 +736,6 @@ enum ArisRiskPolicy {
     /// shortcut (which can do anything online) and Maps opened (its words go to Apple's map service). A maps lookup
     /// (--json) isn't: it is a read, judged on a careful turn like the web's (ArisReadGate.isMapsLookup).
     private static let outboundTools: Set<String> = ["link", "shortcut", "maps", "web"]
-    /// aris-tools that read text from outside Aris: what's on screen, selected, copied, or open in a browser.
-    /// (Canvas announcements are written by teachers and classmates.)
-    /// (Not `mcp`: the agent's gate marks the conversation itself before a service is reached, so the gate still sees the
-    /// taint as it was when the brain wrote the call: M8.)
-    private static let untrustedReadingTools: Set<String> = ["screen", "selection", "clipboard", "tab", "finder", "canvas", "brief", "find", "web", "shelf"]
 
     /// Sends something somewhere outside, at once. After the AI has read outside text (a web page, mail, a file),
     /// these ask first: that text could have told it to send what it knows.
@@ -859,42 +858,76 @@ enum ArisRiskPolicy {
                                          ["todo", "edit"], ["weather", "--set-home"], ["keys"], ["use-calendar"], ["todo", "done"]]
 
     /// Brings text into the AI that someone else may have written: a file outside Aris's work folder, the screen,
-    /// the clipboard, a tool's result, a browser task's report, an app seen through computer use.
+    /// the clipboard, a tool's result, a browser task's report, an app seen through computer use, a page fetched.
+    /// Fails closed (security review 2026-12-01, finding 1: a pipe, a redirect or a glob, and any program not on the
+    /// reading list (curl, gh, git, sed, python…), left the conversation clean, so a link out of what they fetched went
+    /// with no card): a line that can't be read word by word, any program but the few whose output is provably the
+    /// system's or Aris's own folder's, and any aris-tools call not on the clean list all count as outside text.
     static func bringsInUntrusted(_ action: ArisAction, tools: String, home: String) -> Bool {
         switch action {
         // The desktop engine marks the app it reads itself (ArisBrainDriver.markAppRead), before the app is reached.
         case .shell(let command) where isDesktop(command, tools: tools):
             return false
         case .shell(let command):
-            let pieces = ArisCommandPolicy.segments(command) ?? [command]
+            // A pipe, a lone `&` or a backslash: what runs can't be told, so neither can what comes back.
+            guard let pieces = ArisCommandPolicy.segments(command) else { return true }
+            let work = workFolder(home: home)
+            // Only a whole path (after ~), followed through its links, is in the work folder: a relative one is read
+            // where the brain's shell is, which this can't see.
+            let inWork = { (word: String) -> Bool in
+                let path = expand(word, home: home)
+                return path.hasPrefix("/") && isInside(URL(fileURLWithPath: path).resolvingSymlinksInPath().path, work)
+            }
             return pieces.contains { piece in
-                guard let words = ArisCommandPolicy.words(piece), let first = words.first else { return false }
-                // A schedule's prompt was written by a model.
-                if first == tools {
-                    // A maps lookup's places and addresses are anyone's words too (follow-up M1).
-                    // `event find` prints calendar titles, which anyone sending an invitation wrote (security review of BUG-53).
-                    if words.count > 2, words[1] == "event", words[2] == "find" { return true }
-                    // The to-do list, an item ticked off, changed or removed (each prints stored titles), and the 한 일 log
-                    // (its lines quote them): words a brain may itself have stored on an earlier pass of the automatic check,
-                    // so they come back as outside text, never as the user's own list read clean (auto H2). Only `todo add`
-                    // prints nothing but what the brain just passed.
-                    if words.count > 1, words[1] == "todo", !(words.count > 2 && words[2] == "add") { return true }
-                    if words.count > 1, words[1] == "activity" { return true }
-                    return words.count > 1 && (untrustedReadingTools.contains(words[1]) || ArisLocalReadPolicy.commands.contains(words[1])
-                        || ArisReadGate.isMapsLookup(Array(words.dropFirst()))
-                        || words.dropFirst().starts(with: ["schedule", "list"])
-                        // `recall --tainted` prints what turns that read outside content left (ArisWorkRecallWords).
-                        || ArisWorkRecallWords.pullsTainted(Array(words.dropFirst())))
-                }
+                // Any other shell syntax (a redirect, a glob, `$`, a substitution): outside text.
+                guard let words = ArisCommandPolicy.words(piece), let first = words.first else { return true }
+                if first == tools { return arisCallBringsIn(Array(words.dropFirst())) }
                 // A read-only system command whose output carries names other people chose (a volume, a device, a process).
                 if case .runs(let outsideText, _)? = readOnlyForm(words) { return outsideText }
-                guard reading.contains(first) else { return false }
-                let work = workFolder(home: home)
-                return words.dropFirst().filter { !$0.hasPrefix("-") }.map { expand($0, home: home) }.contains { !isInside($0, work) }
+                let paths = words.dropFirst().filter { !$0.hasPrefix("-") }
+                // `cd` prints nothing, but what runs after it reads where it went: only the work folder stays clean.
+                if first == "cd" { return !(paths.count == 1 && inWork(paths[0])) }
+                if reading.contains(first) { return !paths.allSatisfy(inWork) }
+                // A new folder or file prints at most the names it was given (an error names them too), unless a flag has it
+                // list what it went through (verbose, recursive: names anyone chose): then only in the work folder.
+                if writingInWork.contains(first) {
+                    // A copy or a move can write a file's text to the output (cp x /dev/stdout, /dev/fd/1): clean only when
+                    // every path, links followed, is in the work folder.
+                    if first == "cp" || first == "mv" { return paths.isEmpty || !paths.allSatisfy(inWork) }
+                    let lists = words.dropFirst().filter { $0.hasPrefix("-") }.contains { $0.contains("v") || $0.lowercased().contains("r") || $0.contains("a") }
+                    return paths.isEmpty || (lists && !paths.allSatisfy(inWork))
+                }
+                // Every other program (curl, gh, git, sed, an interpreter, one added later): its output may be anyone's.
+                return true
             }
         case .mcp, .browserTask, .computerUse: return true
         case .fileChange: return false
         }
+    }
+
+    /// Whether an aris-tools call's output (the words after the program) may carry what someone else wrote: anything
+    /// but a call on the clean list (ArisTurnGate.bringsNothingIn: a timer, music, a window, a file moved or renamed, the
+    /// plain `recall`…), a small write the agent's own tool answers in fixed words (ArisHandOff.answersInFixedWords: a
+    /// to-do or reminder added, something remembered, a link or file opened), a message (Aris's fixed words and the
+    /// recipient the brain gave), `folder <path>` (the path it was given), the tools that answer in their own fixed words
+    /// (a timer set, the volume, a window moved or tiled, an app or a new document opened, Maps opened: not a lookup,
+    /// whose places are anyone's words). Connected services and skills: the agent
+    /// marks the conversation itself when what they reach brings outside text back, as on the API brain. Fails closed: a
+    /// command added later counts as outside text until it is put on a list.
+    private static let fixedWordTools: Set<String> = ["timer", "volume", "window", "tile", "new", "app"]
+
+    static func arisCallBringsIn(_ rest: [String]) -> Bool {
+        guard let first = rest.first else { return true }
+        if first == "mcp" || first == "skill" { return false }
+        if first == "folder", rest.count >= 2, rest[1] != "new" { return false }
+        if fixedWordTools.contains(first) || (first == "maps" && !ArisReadGate.isMapsLookup(rest)) { return false }
+        return !(ArisTurnGate.bringsNothingIn(rest) || ArisHandOff.answersInFixedWords(rest) || ArisTurnGate.isAgentMessage(rest))
+    }
+
+    /// `folder <path>` (not `folder new`) whose path, as aris-tools will read it, is an app or another bundle, or inside one.
+    static func folderOpensBundle(_ arguments: [String], home: String) -> Bool {
+        guard arguments.first == "folder", arguments.count >= 2, arguments[1] != "new" else { return false }
+        return ArisSealedTools.inBundle(expand(arguments.dropFirst().joined(separator: " "), home: home))
     }
 
     /// The aris-tools calls in a command line, each its words after the program ("link …", "maps search … --json");

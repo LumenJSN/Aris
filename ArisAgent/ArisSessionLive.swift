@@ -39,7 +39,8 @@ enum ArisSessionLive {
     // MARK: - The app's sessions
 
     static func post(_ body: [String: Any], timeout: TimeInterval = 5) -> [String: Any]? {
-        guard let token = ClaudeHookToken.load() else { return nil }
+        // The token goes only to the Aris app's own listener, never to whoever holds its port (finding 4).
+        guard let token = ClaudeHookToken.load(), ArisOrigin.tokenMayGo(to: appURL) else { return nil }
         var request = URLRequest(url: appURL, timeoutInterval: timeout)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")

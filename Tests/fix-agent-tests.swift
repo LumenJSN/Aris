@@ -186,27 +186,8 @@ private func fixAgentProgramFinder() {
     let bin = FixAgentBin()
     defer { bin.remove() }
     let nvm = bin.folder.appendingPathComponent("nvm/versions/node/v22/bin").path
-    let mark = ArisLoginPath.marker
-    check(ArisLoginPath.folders(inOutput: "Last login: today\nWelcome!\n\n\(mark)\(nvm):/opt/homebrew/bin:/usr/bin:relative:\(nvm)\(mark)\nbye\n") == [nvm, "/opt/homebrew/bin", "/usr/bin"],
-          "cli paths: the shell's PATH is read between its marks, whatever its start-up files print; absolute folders, each once")
-    check(ArisLoginPath.folders(inOutput: "Welcome!\n/usr/bin:/bin\n") == nil && ArisLoginPath.folders(inOutput: "\(mark)\(mark)") == nil,
-          "cli paths: output without a marked PATH is no answer")
-    check(ArisLoginPath.arguments(shell: "/bin/zsh")?.prefix(3) == ["-l", "-i", "-c"] && ArisLoginPath.arguments(shell: "/opt/homebrew/bin/fish")?.last?.contains("string join") == true
-          && ArisLoginPath.arguments(shell: "/usr/local/bin/nu") == nil,
-          "cli paths: zsh and bash are started as a terminal starts them (login, interactive); a shell Aris can't ask isn't started")
-
-    // A fake login shell: a banner, its own PATH, then whatever it was asked to run.
-    bin.script("shell/zsh", "echo 'Last login: yesterday'; PATH='\(nvm):/usr/bin:/bin'; eval \"$4\"")
-    check(ArisLoginPath.ask(shell: bin.folder.appendingPathComponent("shell/zsh").path, timeout: 10) == [nvm, "/usr/bin", "/bin"],
-          "cli paths: the login shell is asked for its PATH")
-    bin.script("slow/zsh", "sleep 30")
-    let asked = Date()
-    check(ArisLoginPath.ask(shell: bin.folder.appendingPathComponent("slow/zsh").path, timeout: 0.5) == nil && Date().timeIntervalSince(asked) < 5,
-          "cli paths: a shell that hangs is given up on at the time limit")
-    bin.script("agent/zsh", "sleep 6 & PATH='\(nvm):/usr/bin'; eval \"$4\"")
-    let quick = Date()
-    check(ArisLoginPath.ask(shell: bin.folder.appendingPathComponent("agent/zsh").path, timeout: 10) == [nvm, "/usr/bin"] && Date().timeIntervalSince(quick) < 3,
-          "cli paths: a start-up file that leaves something running doesn't hold the answer back")
+    // No shell is asked any more (sec133 part 2, finding 2): the folders are read from files (sec133b-tests.swift).
+    check(!ArisLoginPath.userFolders(home: bin.folder.path).isEmpty, "cli paths: the installers' folders are known without a shell")
 
     // codex installed with npm under nvm: a node script, with node beside it.
     bin.script("nvm/versions/node/v22/bin/aris-fake-node", #"echo "node ran $(basename "$1")""#)

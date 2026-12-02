@@ -82,7 +82,7 @@ extension ArisController {
                 // Only through the spoken-change rules: the card is shown again with the change and waits; it never sends.
                 if let change = ArisCardRevise.apply(field: field, value: value, fields: ask.fields, values: editor.values(for: ask), now: Date(), calendar: .current) {
                     log.notice("the card changed by voice: \(change.keys.sorted().joined(separator: ","), privacy: .public)")
-                    withAnimation(ArisGlass.resize) { editor.revise(change) }
+                    withAnimation(ArisGlass.resize) { ArisRecipientDesk.shared.revise(change, card: ask.id, editor: editor) }
                     heard = heard.consumed(at: now)
                 } else {
                     heard = heard.passed()

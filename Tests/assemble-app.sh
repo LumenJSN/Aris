@@ -49,6 +49,21 @@ sign() {
   said="$(codesign --force --sign "$SIGN_ID" ${KEYCHAIN:+--keychain "$KEYCHAIN"} "$@" 2>&1)" || { [ -n "$said" ] && printf '%s\n' "$said" >&2; fail "codesign could not sign ${*: -1} with \"$SIGN_ID\" (is the keychain unlocked?)"; }
 }
 
+# 0. Every Mach-O file going into the app (the app, the XPC helper, frameworks, their programs and libraries, and
+# aris-agent and aris-tools) holds exactly Apple silicon and Intel (x86_64 arm64), or nothing is signed and the build
+# or release stops here: 1.3.2 shipped arm64 only, which an Intel Mac can't open. (Files that aren't Mach-O, like
+# scripts, are not read.)
+UNIVERSAL="arm64 x86_64"
+thin=""
+while IFS= read -r -d '' piece; do
+  # Whole strings, not pipes into grep -q: with pipefail a grep that stops early would make a Mach-O look like none.
+  kind="$(file -b "$piece" 2>/dev/null || true)"
+  [[ "$kind" == Mach-O* ]] || continue
+  archs="$(lipo -archs "$piece" 2>/dev/null || true)"
+  archs="$(printf '%s\n' $archs | sort | xargs)"
+  [ "$archs" = "$UNIVERSAL" ] || thin="$thin"$'\n'"  ${piece#"$APP/"}: ${archs:-unreadable}"
+done < <(find "$APP" -type f -print0; printf '%s\0' "$FROM/aris-agent" "$FROM/aris-tools")
+[ -z "$thin" ] || fail "not every Mach-O in the app is x86_64 arm64:$thin"
 # 1. The two programs, into the app.
 for name in aris-agent aris-tools; do
   install -m 755 "$FROM/$name" "$APP/Contents/MacOS/$name" || fail "could not copy $name into the app"

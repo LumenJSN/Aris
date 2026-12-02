@@ -107,7 +107,8 @@ struct ClaudeHookEvent {
         return line.map { String($0.prefix(140)) }
     }
 
-    /// One-line preview of what the tool is about to do.
+    /// One-line preview of what the tool is about to do, for the sessions' context lines. Never what a card shows: the
+    /// card shows its request whole (ClaudeCardShown).
     private static func summary(of input: [String: Any]) -> String? {
         let keys = ["command", "file_path", "path", "url", "pattern", "description", "prompt"]
         for key in keys {
@@ -270,8 +271,19 @@ struct ClaudeApproval: Identifiable, Equatable {
     var alwaysRules: Data? = nil
     /// The request's tool_input, to recognise the same call finishing after a terminal answer.
     var toolInput: NSDictionary = [:]
-    /// The file change an Edit/Write is asking to make, previewed on the card.
-    var edit: ClaudeEdit? = nil
+    /// What the card shows of that input and whether that is all of it, made once as the card goes up (cardShown).
+    var shown: ClaudeCardShown? = nil
+
+    /// What the card shows, from the very input Allow answers for.
+    var cardShown: ClaudeCardShown {
+        shown ?? ClaudeCardShown.make(tool: toolName, input: toolInput as? [String: Any] ?? [:], cwd: cwd)
+    }
+
+    /// Allow (its button, Y, Always allow) may answer this card: never a tool card that can't show all of its request.
+    var canAllow: Bool {
+        if case .tool = kind { return cardShown.complete }
+        return true
+    }
 
     /// PostToolUse echoes the request's input (plus extras such as `answers`), but no tool_use_id to match on.
     func isFinished(by event: ClaudeHookEvent) -> Bool {
@@ -280,9 +292,30 @@ struct ClaudeApproval: Identifiable, Equatable {
         return toolInput.allSatisfy { key, value in finished[key].map { (value as AnyObject).isEqual($0) } ?? false }
     }
 
+    /// "Always allow" is offered only when the card shows every rule it would save (security review 2026-12-01, finding
+    /// 12): Claude Code's suggestion (a prefix, every command, another tool, a shared settings file) used to be saved
+    /// unseen. Allow still answers this one request, and the terminal shows such rules in Claude Code's own words.
     var canAlwaysAllow: Bool {
-        if case .tool = kind { return alwaysRules != nil }
-        return false
+        guard case .tool = kind, let alwaysRules, canAllow else { return false }
+        return Self.showsRules(alwaysRules, tool: toolName, shown: cardShown)
+    }
+
+    /// Whether every rule in `rules` (Claude Code's permission_suggestions) is one the card shows: an allow rule for this
+    /// card's own tool whose content is exactly the request it shows (no wildcard, never tool-wide), kept for this project
+    /// on this Mac or for this session, with nothing else riding along.
+    static func showsRules(_ rules: Data, tool: String, shown: ClaudeCardShown) -> Bool {
+        guard shown.complete, case .text(let request) = shown.body,
+              let entries = (try? JSONSerialization.jsonObject(with: rules)) as? [[String: Any]], !entries.isEmpty else { return false }
+        return entries.allSatisfy { entry in
+            guard Set(entry.keys).isSubset(of: ["type", "rules", "behavior", "destination"]), entry["type"] as? String == "addRules",
+                  entry["behavior"] as? String == "allow", ["localSettings", "session"].contains(entry["destination"] as? String ?? ""),
+                  let list = entry["rules"] as? [[String: Any]], !list.isEmpty else { return false }
+            return list.allSatisfy { rule in
+                guard Set(rule.keys).isSubset(of: ["toolName", "ruleContent"]), rule["toolName"] as? String == tool,
+                      let content = rule["ruleContent"] as? String else { return false }
+                return content == request && !content.contains("*")
+            }
+        }
     }
 }
 
@@ -307,6 +340,14 @@ enum ClaudeDecision {
     case answer([String: String])
     /// Drop the connection so Claude Code asks in the terminal instead.
     case passthrough
+
+    /// An allow of the tool call as Claude asked it (a question's answers are a choice on its own card, not this).
+    var allowsRequest: Bool {
+        switch self {
+        case .allow, .allowAlways: return true
+        case .deny, .answer, .passthrough: return false
+        }
+    }
 
     /// The hook response body for a request carrying `input`; nil means "drop the connection".
     func responseBody(input: [String: Any]) -> Data? {

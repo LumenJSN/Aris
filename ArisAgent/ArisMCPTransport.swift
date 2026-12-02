@@ -248,6 +248,8 @@ final class ArisMCPHTTP: NSObject, ArisMCPTransport, URLSessionDataDelegate {
     var onClose: ((String?) -> Void)?
     private let url: URL
     private let headers: [String: String]
+    /// The OAuth sign-in's token (ArisMCPOAuth): read for every request, refreshed once when the server says 401.
+    private let bearer: ArisMCPBearerSource?
     private let queue = DispatchQueue(label: "com.lumenjsn.aris.mcp.http")
     private lazy var session: URLSession = {
         let configuration = ArisNoStore.configuration()
@@ -263,14 +265,24 @@ final class ArisMCPHTTP: NSObject, ArisMCPTransport, URLSessionDataDelegate {
     }()
     private var sessionId: String?
     private var version: String?
-    private struct Reply { var data = Data(); var stream = false; var status = 0 }
+    private struct Reply {
+        var data = Data()
+        var stream = false
+        var status = 0
+        /// What was sent and with which token, so a 401 can be sent again once with a new one.
+        var body = Data()
+        var token: String?
+        var retried = false
+    }
     private var replies: [Int: Reply] = [:]
     private var closed = false
 
-    /// `headers`: the secret's header (and nothing the agent sets itself).
-    init(url: URL, headers: [String: String]) {
+    /// `headers`: the secret's header (and nothing the agent sets itself). `bearer`: a sign-in's token, which takes
+    /// the Authorization header.
+    init(url: URL, headers: [String: String], bearer: ArisMCPBearerSource? = nil) {
         self.url = url
         self.headers = headers
+        self.bearer = bearer
     }
 
     func start() -> String? { nil }
@@ -279,22 +291,43 @@ final class ArisMCPHTTP: NSObject, ArisMCPTransport, URLSessionDataDelegate {
 
     func send(_ message: [String: Any]) {
         guard let body = ArisMCPWire.encode(message) else { return }
-        queue.async { [self] in
-            guard !closed else { return }
-            var request = URLRequest(url: url)
-            request.httpMethod = "POST"
-            request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
-            request.setValue("Aris", forHTTPHeaderField: "User-Agent")
-            if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
-            if let version { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
-            for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
-            let task = session.dataTask(with: request)
-            replies[task.taskIdentifier] = Reply()
-            task.resume()
+        queue.async { [self] in post(body, retried: false) }
+    }
+
+    /// On `queue`.
+    private func post(_ body: Data, retried: Bool) {
+        guard !closed else { return }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.httpBody = body
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.setValue("application/json, text/event-stream", forHTTPHeaderField: "Accept")
+        request.setValue("Aris", forHTTPHeaderField: "User-Agent")
+        if let sessionId { request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id") }
+        if let version { request.setValue(version, forHTTPHeaderField: "MCP-Protocol-Version") }
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        let token = bearer?.current()
+        if let token { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
+        let task = session.dataTask(with: request)
+        replies[task.taskIdentifier] = Reply(body: body, token: token, retried: retried)
+        task.resume()
+    }
+
+    /// The server refused a signed-in request: one new token (off this queue: it may reach the service), then the same
+    /// request once more; no new token is a sign-in that has expired.
+    private func refreshAndResend(_ reply: Reply) {
+        guard let bearer, let rejected = reply.token else { return }
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            let fresh = bearer.refreshed(after: rejected)
+            self?.queue.async {
+                guard let self, !self.closed else { return }
+                if fresh != nil { self.post(reply.body, retried: true) } else { self.onClose?(Self.expiredLine) }
+            }
         }
     }
+
+    static let expiredLine = "the sign-in expired (HTTP 401)"
+    static let needsSignInLine = "the server needs a sign-in (HTTP 401)"
 
     func close() {
         queue.sync {
@@ -306,10 +339,16 @@ final class ArisMCPHTTP: NSObject, ArisMCPTransport, URLSessionDataDelegate {
                 request.httpMethod = "DELETE"
                 request.setValue(sessionId, forHTTPHeaderField: "Mcp-Session-Id")
                 for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+                if let token = bearer?.current() { request.setValue("Bearer " + token, forHTTPHeaderField: "Authorization") }
                 session.dataTask(with: request).resume()
             }
             session.finishTasksAndInvalidate()
         }
+    }
+
+    /// A 401 that asks for an OAuth sign-in (a Bearer challenge).
+    static func challenged(_ response: HTTPURLResponse) -> Bool {
+        ArisMCPOAuthCore.bearerChallenge(response.value(forHTTPHeaderField: "WWW-Authenticate")) != nil
     }
 
     // MARK: URLSession (on `queue`)
@@ -331,6 +370,16 @@ final class ArisMCPHTTP: NSObject, ArisMCPTransport, URLSessionDataDelegate {
         replies[dataTask.taskIdentifier]?.stream = type.hasPrefix("text/event-stream")
         switch http.statusCode {
         case 200..<300: completionHandler(.allow)
+        case 401 where bearer != nil:
+            completionHandler(.cancel)
+            guard let reply = replies.removeValue(forKey: dataTask.taskIdentifier), !reply.retried, reply.token != nil else {
+                onClose?(Self.expiredLine)
+                return
+            }
+            refreshAndResend(reply)
+        case 401 where headers.isEmpty && Self.challenged(http):
+            completionHandler(.cancel)
+            onClose?(Self.needsSignInLine)
         case 401, 403:
             completionHandler(.cancel)
             onClose?("the server refused the key (HTTP \(http.statusCode))")

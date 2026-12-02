@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds Aris from this repository into build/Aris.app: the app (Xcode, Release), aris-agent and aris-tools
-# (Tests/build-agent.sh), put together and signed (Tests/assemble-app.sh). Nothing is installed or started.
+# (Tests/build-agent.sh), put together and signed (Tests/assemble-app.sh), all universal (Apple silicon and Intel).
+# Nothing is installed or started.
 #
 #   Scripts/build.sh                 the whole app, signed ad-hoc
 #   Scripts/build.sh --agent-only    only aris-agent and aris-tools, into build/agent
@@ -22,7 +23,6 @@ for arg in "$@"; do
   esac
 done
 for tool in swiftc git; do command -v "$tool" >/dev/null 2>&1 || { echo "build.sh: $tool is missing (install Xcode)" >&2; exit 1; }; done
-[ "$(uname -m)" = "arm64" ] || echo "build.sh: note: aris-agent and aris-tools are built for Apple silicon (arm64) only" >&2
 
 COMMIT="$(git -C "$ROOT" rev-parse --short=8 HEAD 2>/dev/null || echo dev)"
 [ -z "$(git -C "$ROOT" status --porcelain --untracked-files=no 2>/dev/null)" ] || COMMIT="$COMMIT-dirty"
@@ -35,7 +35,9 @@ OUT="$OUT/agent" ARIS_COMMIT="$COMMIT" bash "$ROOT/Tests/build-agent.sh"
 command -v xcodebuild >/dev/null 2>&1 || { echo "build.sh: xcodebuild is missing (install Xcode, then: sudo xcode-select -s /Applications/Xcode.app)" >&2; exit 1; }
 echo "== the app (Release; Swift packages are fetched on the first build)"
 DERIVED="$ROOT/build-release"
-if ! (cd "$ROOT" && xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release -derivedDataPath "$DERIVED" \
+# The generic Mac destination builds every architecture (Apple silicon and Intel); without it xcodebuild builds only
+# this Mac's own, and Tests/assemble-app.sh then refuses the app (every Mach-O in it must be x86_64 arm64).
+if ! (cd "$ROOT" && xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release -destination 'generic/platform=macOS' -derivedDataPath "$DERIVED" \
       CODE_SIGNING_ALLOWED=NO ARIS_COMMIT="$COMMIT" ARIS_BUILT_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)" build > "$OUT/xcodebuild.log" 2>&1); then
   grep -E "error:" "$OUT/xcodebuild.log" | head -20 >&2 || true
   echo "build.sh: the app did not build (full log: $OUT/xcodebuild.log)" >&2; exit 1

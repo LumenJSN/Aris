@@ -323,7 +323,8 @@ enum ArisNativeApps {
         guard let area, ArisAX.role(area) == kAXScrollAreaRole as String else { return false }
         let vertical = direction == "up" || direction == "down"
         guard let bar = ArisAX.element(area, vertical ? kAXVerticalScrollBarAttribute as String : kAXHorizontalScrollBarAttribute as String),
-              let now = (ArisAX.value(bar, kAXValueAttribute as String) as? NSNumber)?.doubleValue, ArisAX.settable(bar, kAXValueAttribute as String) else { return false }
+              let now = (ArisAX.value(bar, kAXValueAttribute as String) as? NSNumber)?.doubleValue, now.isFinite,
+              ArisAX.settable(bar, kAXValueAttribute as String) else { return false }
         let step = 0.04 * Double(lines) / 5
         let next = min(1, max(0, now + ((direction == "down" || direction == "right") ? step : -step)))
         guard next != now else { return false }

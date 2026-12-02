@@ -17,7 +17,7 @@ func routine(_ args: [String]) {
     case .failure(let why): fail(why.text)
     case .success(let made): body = made
     }
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/routine-tool") else {
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23351/routine-tool"), ArisOrigin.tokenMayGo(to: url) else {
         fail("Aris's agent isn't set up (no token)")
     }
     // The agent answers within seconds: a card still waiting comes back as an id for `routine wait`.

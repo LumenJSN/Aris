@@ -25,15 +25,22 @@ final class ArisCardStill: ObservableObject {
     private var pressMonitor: Any?
 
     /// Every press in Aris's own windows is timed where it goes down, so a click-yes is held to that moment and not
-    /// to when its button's action runs (ArisCardHold.clickCounts).
+    /// to when its button's action runs (ArisCardHold.clickCounts); the press and the release are each told as the
+    /// hardware's or a posted one by the event's own source, the panels' and the Y key's rule (ArisPanelKeys.fromHardware:
+    /// no process posted it), for ArisCardHold.clickIsOwners.
     init() {
-        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            MainActor.assumeIsolated { self?.pressed(at: event.timestamp) }
+        pressMonitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+            MainActor.assumeIsolated {
+                let hardware = event.cgEvent?.getIntegerValueField(.eventSourceUnixProcessID) == 0
+                if event.type == .leftMouseDown { self?.pressed(at: event.timestamp, hardware: hardware) } else { self?.released(at: event.timestamp, hardware: hardware) }
+            }
             return event
         }
     }
 
-    func pressed(at time: Double) { hold = hold.pressed(at: time) }
+    func pressed(at time: Double, hardware: Bool = false) { hold = hold.pressed(at: time, hardware: hardware) }
+
+    func released(at time: Double, hardware: Bool = false) { hold = hold.released(at: time, hardware: hardware) }
 
     private static var now: Double { ProcessInfo.processInfo.systemUptime }
 
@@ -50,6 +57,8 @@ final class ArisCardStill: ObservableObject {
     func entering(card id: String) { apply(hold.entering(card: id, at: Self.now)) }
 
     func clickCounts(card id: String) -> Bool { hold.clickCounts(card: id, at: Self.now) }
+
+    func clickIsOwners(card id: String) -> Bool { hold.clickIsOwners(card: id, at: Self.now) }
 
     /// A click on card `id`'s yes came during the hold and was not taken: the card says so, calmly, for a moment. The
     /// press itself is dropped (never applied later), and the hold goes on as it was.

@@ -181,8 +181,9 @@ private func workTaintRuleTests() {
     job.kind = .job
     stub.compacted = true
     handsFree.teaches = false
-    check([turn, screen, outside].allSatisfy { ArisWorkTaintRule.feedsLessons($0) && ArisWorkTaintRule.offeredToTurns($0) },
-          "work teaching: a clean turn, a screen turn and an outside-text turn may all feed lessons and be offered")
+    check([turn, screen, outside].allSatisfy { ArisWorkTaintRule.feedsLessons($0) } && ArisWorkTaintRule.offeredToTurns(turn)
+          && !ArisWorkTaintRule.offeredToTurns(screen) && !ArisWorkTaintRule.offeredToTurns(outside),
+          "work teaching: a clean turn, a screen turn and an outside-text turn all feed lessons; only the clean one is offered (sec133 p2 28)")
     check(![job, stub, handsFree].contains(where: ArisWorkTaintRule.feedsLessons) && ![job, handsFree].contains(where: ArisWorkTaintRule.offeredToTurns),
           "work teaching: a job, a compacted stub and a hands-free turn never feed a lesson, and are never offered")
     check(!ArisWorkTaintRule.outside([turn]) && ArisWorkTaintRule.outside([turn, screen]) && ArisWorkTaintRule.outside([outside]),
@@ -643,8 +644,8 @@ private func workRecallTests() {
     for (name, episode) in [("a failed one", failed), ("a job", job), ("a compacted stub", stub), ("a hands-free turn", handsFree)] {
         check(ArisWorkRecall.pick(lessons: [], episodes: [episode], for: "PDF 두 개 합쳐 줘", now: now).isEmpty, "work recall: \(name) is never picked, whoever passes it in")
     }
-    check(ArisWorkRecall.pick(lessons: [], episodes: [tainted], for: "PDF 두 개 합쳐 줘", now: now).episodes.map(\.id) == [2],
-          "work recall: a turn that read outside content and may teach is offered like a clean one")
+    check(ArisWorkRecall.pick(lessons: [], episodes: [tainted], for: "PDF 두 개 합쳐 줘", now: now).episodes.isEmpty,
+          "work recall: a turn that read outside content is kept but never offered as Aris's own record (sec133 p2 28)")
     var expired = lesson, unsure = lesson
     expired.expired = true
     unsure.confidence = 0.4

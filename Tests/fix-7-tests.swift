@@ -626,7 +626,8 @@ private func fix7LongRequestTests() {
     let long = "이거 요약해 줘 " + String(repeating: "가", count: 25_000)
     check(ArisAgentCopy.overLimit(long) && !ArisAgentCopy.overLimit("이거 요약해 줘"), "vm3 7: a 25,000-character request is over the limit before anything is looked at")
     let look = (try? String(contentsOf: URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent("../Aris/private/Aris/ArisController+Look.swift"), encoding: .utf8)) ?? ""
-    check(look.contains("if ArisDeixis.refersToScreen(text), !ArisAgentCopy.overLimit(text) {"), "vm3 7: the look is skipped for it (its refusal comes at once)")
+    check(look.contains("if ArisDeixis.refersToScreen(text) || ArisDeixis.replacesNamedText(text), !ArisAgentCopy.overLimit(text) {"),
+          "vm3 7: the look is skipped for it (its refusal comes at once)")
 }
 
 // MARK: - Follow-up 1: the calendar tool's answer to a brain labels what an automatic pass made

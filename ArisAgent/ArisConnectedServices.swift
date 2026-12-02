@@ -92,4 +92,41 @@ enum ArisCanvasSetup {
     static func isSetUp(folder: URL) -> Bool {
         ["canvas-key", "canvas-host"].allSatisfy { FileManager.default.fileExists(atPath: folder.appendingPathComponent($0).path) }
     }
+
+    /// What a to-do read does about Canvas's deadlines (ArisTodoStore). They are looked at (an aris-tools canvas run)
+    /// only while Canvas is set up, at most once every `every` seconds, whether the last look worked or not; meanwhile
+    /// the last list is kept, and once Canvas is gone there is none. VM soak 2026-11-27: with Canvas never set up, each
+    /// read every 5 minutes started aris-tools only to hear "Canvas isn't set up".
+    enum Look: Equatable { case none, kept, look }
+
+    static func look(setUp: Bool, lastLook: Date?, now: Date, every: TimeInterval) -> Look {
+        guard setUp else { return .none }
+        if let lastLook, now.timeIntervalSince(lastLook) < every { return .kept }
+        return .look
+    }
+
+    // MARK: Set up or not, without a timer
+
+    private static let lock = NSLock()
+    nonisolated(unsafe) private static var known: Bool?
+    /// Aris's folder is watched (ArisToolsLink.startWatching): what was read holds until something in it changes.
+    nonisolated(unsafe) private static var watched = false
+
+    /// Whether Canvas is set up now. Inside the app the folder's watch tells when to read it again (`folderChanged`),
+    /// so a key saved or removed counts from the next read; without the watch (a loose copy, the tests) it is read
+    /// each time. Never on a timer.
+    static func current(folder: URL, read: (URL) -> Bool = isSetUp) -> Bool {
+        lock.withLock {
+            if watched, let known { return known }
+            let now = read(folder)
+            if watched { known = now }
+            return now
+        }
+    }
+
+    /// The folder's watch started: from now on it says when to read again.
+    static func watching() { lock.withLock { watched = true; known = nil } }
+
+    /// Something in Aris's folder was made, renamed or removed (the watch).
+    static func folderChanged() { lock.withLock { known = nil } }
 }

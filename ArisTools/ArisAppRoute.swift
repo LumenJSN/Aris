@@ -13,7 +13,7 @@ import Foundation
 /// The app's answer; the late line under `lineKey` when it answered too late; nil when no app answered (it isn't
 /// running) or there is no token.
 func appRouteReply(path: String, body: [String: Any], lineKey: String) -> [String: Any]? {
-    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23350" + path) else { return nil }
+    guard let token = ClaudeHookToken.load(), let url = URL(string: "http://127.0.0.1:23350" + path), ArisOrigin.tokenMayGo(to: url) else { return nil }
     var body = body
     let asks = ArisAutomationAsk.isForeground(ProcessInfo.processInfo.environment)
     if asks { body["ask"] = true }

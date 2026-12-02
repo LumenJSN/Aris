@@ -19,8 +19,9 @@ extension ArisController {
     /// "아까 복사한 …" brings the clipboard history along the same way (ArisClipboardModel; outside text too).
     func answerAboutScreen(_ text: String, tier: ArisTier, brain: ArisBrain) async -> String? {
         var look: ArisAgentClient.Look?
-        // Over the length limit: no look first, the helper's refusal comes at once (ArisAgentCopy.overLimit).
-        if ArisDeixis.refersToScreen(text), !ArisAgentCopy.overLimit(text) {
+        // Over the length limit: no look first, the helper's refusal comes at once (ArisAgentCopy.overLimit). A replace of
+        // named text ("replace banana with cherry") is looked for too (eighteenth VM run, R2e).
+        if ArisDeixis.refersToScreen(text) || ArisDeixis.replacesNamedText(text), !ArisAgentCopy.overLimit(text) {
             setSession(session.working(ArisUIWords.status("화면 보는 중")))
             // The app he was in as he asked (ArisUserApp): the helper reads that app's window, never its own stale idea of it.
             let own = ProcessInfo.processInfo.processIdentifier
@@ -29,6 +30,12 @@ extension ArisController {
                                               words: text, regions: ArisTurnCapture.shared.gestureRegions)
             guard !Task.isCancelled else { return nil }
             log.notice("looked: \(look == nil ? "couldn't" : look!.selected ? "a selection" : "the window", privacy: .public)\(ArisLookContext.lacks(look?.needs ?? []), privacy: .public)")
+            // A replace named only by its words takes the look along only when the field in front takes text (the look
+            // kept it); else the turn goes on as the brain's, with nothing of the screen.
+            if let seen = look, !ArisDeixis.keepsLook(text, fieldInFront: !(seen.target ?? "").isEmpty) {
+                log.notice("looked: no field in front takes text, so the replace goes on without the look")
+                look = nil
+            }
             // The quick path types only at a caret with nothing selected, for words that only ask to write there
             // (ArisTypeHere, twelfth VM run S3): erasing, replacing, rewriting or typing over a selection goes to the
             // normal turn, where the change asks on a card that shows what goes and keeps an undo.

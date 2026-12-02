@@ -62,15 +62,18 @@ final class ArisMindLoop: @unchecked Sendable {
             if !suggested.isEmpty, isLive { output(.said(ArisMindStep.saidLine(suggested, english: english))) }
         }
         let clock = ArisMindClock(ArisSilenceClock(limits: budget.limits, at: now()))
+        // The answer as the app has it, across the rounds: a later round's first text is joined to it (ArisAnswerJoin).
+        let streamed = ArisMindStreamed()
         for _ in 0..<max(1, budget.rounds) {
             guard isLive else { return (.stale, history) }
             let said = ArisMindSaid()
+            streamed.roundBegins()
             let end = provider.send(system: system, messages: messages, tools: tools) { [self] event in
                 clock.heard(now())
                 switch event {
                 case .text(let piece):
                     said.add(piece)
-                    if isLive { output(.delta(piece)) }
+                    if isLive { output(.delta(streamed.out(piece))) }
                 case .toolCall(let call): said.add(call)
                 }
             }
@@ -122,6 +125,28 @@ private final class ArisMindClock: @unchecked Sendable {
 
     func heard(_ at: Date) { lock.withLock { clock.heard(at: at) } }
     func expired(_ at: Date) -> ArisSilenceClock.Why? { lock.withLock { clock.expired(at: at) } }
+}
+
+/// What went to the app as the answer this turn. Each round's first text is joined to what came before it (a space
+/// after a sentence that ended, ArisAnswerJoin); every other piece goes out as it came.
+private final class ArisMindStreamed: @unchecked Sendable {
+    private let lock = NSLock()
+    private var text = ""
+    private var joining = false
+
+    func roundBegins() { lock.withLock { joining = !text.isEmpty } }
+
+    func out(_ piece: String) -> String {
+        lock.withLock {
+            var piece = piece
+            if joining, !piece.isEmpty {
+                piece = ArisAnswerJoin.separator(before: text, next: piece) + piece
+                joining = false
+            }
+            text += piece
+            return piece
+        }
+    }
 }
 
 /// One round's text and calls, as they stream in.

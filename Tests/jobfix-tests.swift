@@ -238,7 +238,8 @@ private func jobfixHelperTests() {
           "jobfix reach: the agent's list says which of Aris's own tools are set up")
     // A service saved seconds before a request counts for it: every change in 연결된 서비스 forgets the router's list.
     let client = source("Aris/private/Aris/ArisAgentClient+MCP.swift")
-    check(client.components(separatedBy: "ArisReachableServices.shared.forget()").count - 1 == 5, "jobfix reach: every change forgets the list")
+    // Five changes, and signing in or out of a remote server (mcpauth): seven.
+    check(client.components(separatedBy: "ArisReachableServices.shared.forget()").count - 1 == 7, "jobfix reach: every change forgets the list")
     let funnel = source("Aris/private/Aris/Routing/ArisController+Funnel.swift")
     check(funnel.contains("async let reach = ArisReachableServices.shared.current()") && funnel.contains("reach: await reach"),
           "jobfix reach: the router's answer comes with what is reachable now")

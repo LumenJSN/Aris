@@ -5,6 +5,8 @@ import XCTest
 /// grant, against the table written out here by hand (not read from the data file); the never-list, kept and dropped;
 /// the table's data and the user's changes to it.
 final class ArisTrustPolicyTests: XCTestCase {
+    // Home paths are built from `home`, never spelled out: the public export's scrub rewrites a home path by more than
+    // one rule (a folder right after the home is taken for a branch name), so a spelled-out one stopped matching `home`.
     private let home = "/Users/user"
     private let web = ArisContentSource(kind: "web", source: "https://evil.example/page")
 
@@ -131,9 +133,9 @@ final class ArisTrustPolicyTests: XCTestCase {
 
     func testGrantsAreScopedToFoldersAppsAndTime() {
         let downloads = ArisStandingGrant(effect: .changePermanent, target: .init(kind: .path, pattern: "~/Downloads"))
-        let inside = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "/Users/Downloads/a.pdf")])
-        let outside = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "/Users/Documents/a.pdf")])
-        let sneaky = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "/Users/Downloads/../Documents/a.pdf")])
+        let inside = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "\(home)/Downloads/a.pdf")])
+        let outside = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "\(home)/Documents/a.pdf")])
+        let sneaky = ArisCallFacts(capability: "file.delete", arguments: [ArisKeyArgument(kind: .path, value: "\(home)/Downloads/../Documents/a.pdf")])
         let now = Date()
         XCTAssertTrue(downloads.covers(inside, effect: .changePermanent, home: home, now: now))
         XCTAssertFalse(downloads.covers(outside, effect: .changePermanent, home: home, now: now))

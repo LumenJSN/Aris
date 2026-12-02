@@ -122,10 +122,12 @@ enum ArisTurnGate {
             // Never a local or internal address, whatever the turn (security review I2).
             if ArisReadGate.fetchAllowed(tool: tool, input: input, resolve: resolve) == false { return .deny(localRefusal) }
             guard let call = ArisReadGate.call(webTool: tool, input: input) else { return .deny(unreadable) }
-            // On a careful turn (a job, or after a read) the judge first, and a job's first web call marks it; an
-            // ordinary web search on a clean turn neither waits nor marks ("search the news, then add a to-do": R1).
+            // On a careful turn (a job, or after a read) the judge first, and a job's first web call marks it. An
+            // ordinary web search on a clean turn doesn't wait ("search the news, then add a to-do": R1), but it marks the
+            // turn: every later web call and read is judged against the user's words, its result checked (security review
+            // 2026-12-01, finding 13: a page could steer the next fetch, with what the thread held, to any host).
             if tainted { return .judge(call, marks: false) }
-            return careful ? .judge(call, marks: true) : .allow
+            return careful ? .judge(call, marks: true) : .allowMarking
         case "Read":
             return .allowMarking
         case "Bash":

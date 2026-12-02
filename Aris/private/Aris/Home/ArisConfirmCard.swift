@@ -28,6 +28,8 @@ struct ArisConfirmCard: View {
     @ObservedObject private var reader = ArisCardReadLive.shared
     /// Whether the card hears a spoken answer now, said beside its buttons (ArisCardHearing).
     @ObservedObject private var ear = ArisCardEar.shared
+    /// The recipient check (jv-recipient): the send waits for its pick or confirm.
+    @ObservedObject private var recipients = ArisRecipientDesk.shared
     /// A dictated message's countdown: when it began (ArisController.countdownStarted), nil while Aris still says it.
     var countdownStarted: Date?
     /// Whether its "취소" can be heard (no microphone: the same card waits for a press).
@@ -95,6 +97,8 @@ struct ArisConfirmCard: View {
         }
         .cardSurface()
         .cardStill(question.id)
+        // A send card drawn with no recipient check yet starts one (its send waits for it either way).
+        .onAppear { recipients.ensure(question) }
     }
 
     var header: some View {
@@ -167,7 +171,11 @@ struct ArisConfirmCard: View {
         HStack(spacing: 8) {
             notTakenNote(english: english)
             // A click that wasn't taken says so first; otherwise whether the card listens or waits for a click.
-            if !notTaken, let hearing = ear.state.hearing(card: question.id) { ArisCardHearingNote(hearing: hearing, english: english) }
+            let hearing = ear.state.hearing(card: question.id)
+            let recipient = recipients.choice(for: question.id)
+            if !notTaken, ArisRecipientNote.shows(recipient, hears: hearing?.hears == true), let recipient {
+                ArisRecipientNote(choice: recipient, hears: hearing?.hears == true, english: english)
+            } else if !notTaken, let hearing { ArisCardHearingNote(hearing: hearing, english: english) }
             Spacer(minLength: 0)
             Button { ArisController.shared.answerQuestion(false) } label: {
                 Text(ArisConfirmWords.cancel(question.allow, english: english)).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.38))
@@ -186,7 +194,9 @@ struct ArisConfirmCard: View {
 
     private var allow: some View {
         // Every value reads as it must, and the card's end has been on screen (ArisCardRead).
+        // And the recipient check, when the card has one, is settled (a pick, or a confirm for someone not in Contacts).
         let ready = (question.fields.isEmpty || ArisCardEdit.allAccepted(question.fields, editor.values(for: question))) && read
+            && recipients.settles(question)
         return Button { ArisController.shared.answerQuestion(true) } label: {
             allowLabel
                 .background(HeldGlass(held: held))

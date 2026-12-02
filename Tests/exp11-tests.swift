@@ -480,8 +480,8 @@ private func exp11HoldAndKeyTests() {
     check(h1.wakesAt.map { abs($0 - (47.941 + ArisCardHold.hold - ArisCardHold.wake)) < 1e-9 } == true && exact.undrawn().wakesAt == nil,
           "exp11 9: the button's ease to ready starts `wake` before the hold is over, never for a card not drawn yet")
     let still = exp11Source("Aris/private/Aris/Home/ArisCardStill.swift"), card = exp11Source("Aris/private/Aris/Home/ArisConfirmCard.swift")
-    check(still.contains("try? await Task.sleep(for: .seconds(max(0, wakesAt - Self.now)))") && still.contains("NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown)")
-          && still.contains("self?.pressed(at: event.timestamp)"), "exp11 9: wiring: the live hold times each press where it goes down and wakes the button early")
+    check(still.contains("try? await Task.sleep(for: .seconds(max(0, wakesAt - Self.now)))") && still.contains("NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp])")
+          && still.contains("self?.pressed(at: event.timestamp, hardware: hardware)"), "exp11 9: wiring: the live hold times each press where it goes down and wakes the button early")
     check(card.contains("static let holdEase: Animation = .easeOut(duration: ArisCardHold.wake)") && card.contains(".animation(Self.holdEase, value: held)"),
           "exp11 9: wiring: the ease is as long as the wake, so it ends as the hold does")
     // Y1 (notes11/Y1.log 10:26:13.604): "card answer: yes (Y/N key)" for a key another process posted.

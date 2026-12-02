@@ -369,7 +369,9 @@ mkdir -p "$STAGE"
 step "2/6 building the app (Release)"
 # Products left by earlier builds (e.g. the XPC helper under its old name) must not end up inside the new app.
 rm -rf "$PRODUCT"
-if ! (cd "$SRC" && xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release \
+# The generic Mac destination builds every architecture (Apple silicon and Intel). Without it xcodebuild picks this
+# Mac's own (arm64) and builds only that, whatever ARCHS says.
+if ! (cd "$SRC" && xcodebuild -project Aris.xcodeproj -scheme Aris -configuration Release -destination 'generic/platform=macOS' \
         -derivedDataPath "$BUILD" CODE_SIGNING_ALLOWED=NO ARIS_COMMIT="$COMMIT" build) > "$STAGE/xcodebuild.log" 2>&1; then
   grep -E "error:|BUILD FAILED" "$STAGE/xcodebuild.log" | head -30 >&2 || true
   die "the app did not build (full log: $STAGE/xcodebuild.log)"
