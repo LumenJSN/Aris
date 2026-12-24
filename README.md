@@ -11,12 +11,13 @@
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=dark" /><img alt="Korean and English" src="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=light" /></picture>
 </p>
 
-<h3 align="center">An agent for everything on your desktop.</h3>
+<h3 align="center">The open-source alternative to ChatGPT Skydive for your Mac.</h3>
 
 <div align="center">
 
-Aris lives in your MacBook's notch: hold a key and talk, or type. The AI you already use answers,
-and anything that would act on your Mac asks you first. [arismac.app](https://arismac.app)
+Aris lives in your MacBook's notch. Hold a key and talk, or type, and it clicks, types and works across your apps
+with the AI you already use: Claude, ChatGPT through Codex, Gemini, your own API key or a local model.
+It asks before it sends, writes or deletes. [arismac.app](https://arismac.app)
 
 </div>
 
@@ -31,6 +32,28 @@ and anything that would act on your Mac asks you first. [arismac.app](https://ar
 > windows. It asks before anything that writes, sends or deletes, but it is a personal project with no warranty.
 > Read the [safety model](#safety-model) and the licence's disclaimer ([LICENSE](LICENSE), sections 7 and 8) before
 > you grant it permissions.
+
+## How it works
+
+<p align="center">
+  <picture><source media="(prefers-color-scheme: dark)" srcset=".github/how-it-works-dark.svg" /><img src=".github/how-it-works-light.svg" width="860" alt="You talk, type or circle something. Aris sends it to the AI you chose. Every step the AI wants to take goes through a safety check on your Mac: reading runs right away, and sending, writing or deleting asks you first. The result goes back to the AI." /></picture>
+</p>
+
+The AI never touches your Mac directly. [Safety model](#safety-model) has the details.
+
+## Aris and ChatGPT Skydive
+
+|  | Aris | OpenAI Skydive |
+| --- | --- | --- |
+| Price | Free and open source ([Apache 2.0](LICENSE)). You pay only for the AI you connect, or nothing with a local model | ChatGPT Pro or a Business Premium seat (Plus and Standard have a trial until January 2, 2027) |
+| Runs on | macOS 14 or later, Apple silicon and Intel | macOS 26 or later, and Windows 10 or later |
+| AI | Claude Code, Codex, Antigravity, API keys, Ollama, LM Studio | OpenAI's models |
+| Sees the screen | When you ask, point at something or circle it | Live video of the screen in voice mode |
+| Speed | One look and one step at a time, so slower | Built for real-time control |
+| Also does | Messages, Mail, Calendar, files, dictation, background workers, skills, memory | Shows text and drawings on the screen |
+
+Skydive details are from [OpenAI's documentation](https://learn.chatgpt.com/docs/features/skydive), checked on December 24, 2026.
+Aris is an independent project, not affiliated with OpenAI.
 
 ## Getting started
 
