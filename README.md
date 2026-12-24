@@ -11,13 +11,15 @@
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=dark" /><img alt="Korean and English" src="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=light" /></picture>
 </p>
 
-<h3 align="center">The open-source alternative to ChatGPT Skydive for your Mac.</h3>
+<h1 align="center">The open-source OpenAI Skydive alternative for Mac</h1>
 
 <div align="center">
 
-Aris lives in your MacBook's notch. Hold a key and talk, or type, and it clicks, types and works across your apps
-with the AI you already use: Claude, ChatGPT through Codex, Gemini, your own API key or a local model.
-It asks before it sends, writes or deletes. [arismac.app](https://arismac.app)
+**Aris is a free AI desktop agent that lives in your MacBook's notch.** Hold a key and talk, or type, and it clicks,
+types and works across your apps. Use the AI you already have: Claude, ChatGPT through Codex, Gemini, your own API key
+or a local model. It asks before it sends, writes or deletes.
+
+**[Download Aris](https://github.com/LumenJSN/Aris/releases/latest)** · [50-second film](https://github.com/LumenJSN/Aris/releases/download/v1.0.0/Aris-launch-film.mp4) · [Get started](#getting-started) · [Compare with Skydive](#aris-vs-openai-skydive) · [How it works](#how-it-works) · [Safety](#safety-model) · [arismac.app](https://arismac.app)
 
 </div>
 
@@ -41,7 +43,7 @@ It asks before it sends, writes or deletes. [arismac.app](https://arismac.app)
 
 The AI never touches your Mac directly. [Safety model](#safety-model) has the details.
 
-## Aris and ChatGPT Skydive
+## Aris vs. OpenAI Skydive
 
 |  | Aris | OpenAI Skydive |
 | --- | --- | --- |
