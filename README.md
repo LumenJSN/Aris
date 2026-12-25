@@ -11,7 +11,7 @@
   <picture><source media="(prefers-color-scheme: dark)" srcset="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=dark" /><img alt="Korean and English" src="https://shieldcn.dev/badge/languages-Korean_%C2%B7_English.svg?logo=lu:Languages&amp;variant=secondary&amp;size=sm&amp;mode=light" /></picture>
 </p>
 
-<h1 align="center">The open-source OpenAI Skydive alternative for Mac</h1>
+<h1 align="center">The best open-source OpenAI Skydive alternative for Mac</h1>
 
 <div align="center">
 
